@@ -1,6 +1,6 @@
 /* Service Worker: hält die App-Dateien für den Offline-Betrieb bereit.
    Mit Netz wird immer zuerst die aktuelle Version geholt, ohne Netz die gespeicherte. */
-const CACHE = 'kasse-v2.7.1';
+const CACHE = 'kasse-v2.8';
 const DATEIEN = ['./', 'index.html', 'app.js', 'seiten.js', 'verwaltung.js', 'fritteuse.js', 'config.js', 'demo-daten.js', 'demo-server.js', 'demo-gs.js', 'manifest.webmanifest', 'logo.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const netz = await Promise.race([fetch(req), new Promise((_, nein) => setTimeout(() => nein(new Error('timeout')), 4000))]);
+      const netz = await Promise.race([fetch(eigen ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : req), new Promise((_, nein) => setTimeout(() => nein(new Error('timeout')), 4000))]);
       if (netz && netz.ok) cache.put(req, netz.clone());
       return netz;
     } catch (err) {

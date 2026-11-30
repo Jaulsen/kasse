@@ -4,68 +4,193 @@
 const CFG = window.KASSE_CONFIG || {};
 const API = (CFG.API_URL || '').trim();
 /* Übungsmodus: die App läuft komplett auf dem Gerät, nichts geht ins Sheet */
-const UEBUNG = (() => { try { return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung'); } catch (e) { return false; } })();
+const UEBUNG = (() => {
+  try {
+    return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung');
+  } catch (e) {
+    return false;
+  }
+})();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = '2.7.1';
-const GRUPPE = 'Stamm', GRUPPEN = 'Stämme';
-const KEY_STATE = UEBUNG ? 'wmk-ueb' : 'wmk-v2', KEY_DATA = UEBUNG ? 'wmk-ueb-stamm' : 'wmk-stamm-v2';
+const APP_VERSION = '2.8';
+const GRUPPE = 'Stamm',
+  GRUPPEN = 'Stämme';
+const KEY_STATE = UEBUNG ? 'wmk-ueb' : 'wmk-v2',
+  KEY_DATA = UEBUNG ? 'wmk-ueb-stamm' : 'wmk-stamm-v2';
 const ROLLEN = { Helfer: 1, Standleitung: 2, Marktleitung: 3, Admin: 4 };
 
 /* ---------- Hilfen ---------- */
-function uid() { try { return crypto.randomUUID(); } catch (e) { return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); } }
+function uid() {
+  try {
+    return crypto.randomUUID();
+  } catch (e) {
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+}
 const eur = c => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const fmtTime = iso => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtClock = iso => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '';
+const fmtDate = d => (d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '');
 /* Uhrzeit: weicht die Uhr des Handys von Google ab, gilt die Zeit von Google */
 const jetzt = () => new Date(Date.now() + (Math.abs((S && S.uhr) || 0) > 120000 ? S.uhr : 0));
 const today = () => jetzt().toLocaleDateString('sv-SE');
-const nowMin = () => { const d = jetzt(); return d.getHours() * 60 + d.getMinutes(); };
-const toMin = hm => { const p = String(hm || '').split(':'); return Number(p[0]) * 60 + Number(p[1] || 0); };
+const nowMin = () => {
+  const d = jetzt();
+  return d.getHours() * 60 + d.getMinutes();
+};
+const toMin = hm => {
+  const p = String(hm || '').split(':');
+  return Number(p[0]) * 60 + Number(p[1] || 0);
+};
 const fmtCode = c => String(c).slice(0, 3) + ' ' + String(c).slice(3);
-const initials = n => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('Speichern fehlgeschlagen', e); } }
+const initials = n =>
+  n
+    .replace(/\(.*?\)/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0])
+    .join('')
+    .toUpperCase();
+function lsGet(k) {
+  try {
+    return JSON.parse(localStorage.getItem(k));
+  } catch (e) {
+    return null;
+  }
+}
+function lsSet(k, v) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch (e) {
+    console.warn('Speichern fehlgeschlagen', e);
+  }
+}
 
 const IDB = (() => {
   let dbp = null;
-  const open = () => dbp || (dbp = new Promise((res, rej) => {
-    try { const r = indexedDB.open('wmk-dateien', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); }
-  }));
+  const open = () =>
+    dbp ||
+    (dbp = new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open('wmk-dateien', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('d');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      } catch (e) {
+        rej(e);
+      }
+    }));
   return {
-    put: (k, v) => open().then(db => new Promise(res => { const t = db.transaction('d', 'readwrite'); t.objectStore('d').put(v, k); t.oncomplete = res; t.onerror = res; })).catch(() => {}),
-    all: () => open().then(db => new Promise(res => {
-      const out = {}; const c = db.transaction('d', 'readonly').objectStore('d').openCursor();
-      c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } else res(out); };
-      c.onerror = () => res(out);
-    })).catch(() => ({}))
+    put: (k, v) =>
+      open()
+        .then(
+          db =>
+            new Promise(res => {
+              const t = db.transaction('d', 'readwrite');
+              t.objectStore('d').put(v, k);
+              t.oncomplete = res;
+              t.onerror = res;
+            })
+        )
+        .catch(() => {}),
+    all: () =>
+      open()
+        .then(
+          db =>
+            new Promise(res => {
+              const out = {};
+              const c = db.transaction('d', 'readonly').objectStore('d').openCursor();
+              c.onsuccess = () => {
+                const cur = c.result;
+                if (cur) {
+                  out[cur.key] = cur.value;
+                  cur.continue();
+                } else res(out);
+              };
+              c.onerror = () => res(out);
+            })
+        )
+        .catch(() => ({}))
   };
 })();
 const IMG = {};
 
 /* ---------- Zustand ---------- */
-const defaultState = () => ({ user: null, geraet_id: uid(), stand_id: null, bons: [], queue: [], fehlerlog: [], cart: {}, nachtrag: null, korrektur: null, zugang: {}, letzterAbgleich: null, letzterFehler: null, schrift: 1, kachel: 2, uhr: 0, installGezeigt: false, autoStand: null, unscharf: false, rundgang: false });
+const defaultState = () => ({
+  user: null,
+  geraet_id: uid(),
+  stand_id: null,
+  bons: [],
+  queue: [],
+  fehlerlog: [],
+  cart: {},
+  nachtrag: null,
+  korrektur: null,
+  zugang: {},
+  letzterAbgleich: null,
+  letzterFehler: null,
+  schrift: 1,
+  kachel: 2,
+  uhr: 0,
+  installGezeigt: false,
+  autoStand: null,
+  rundgang: false
+});
 let S = Object.assign(defaultState(), lsGet(KEY_STATE) || {});
-if (S.anzeige && !S.schriftAlt) { S.schrift = S.anzeige; S.kachel = S.anzeige === 3 ? 3 : 2; S.schriftAlt = true; delete S.anzeige; }
-(function uebernehmen() {   // Warteschlange aus Version 1.x weiter übertragen
-  const alt = lsGet('wmk-v1');
-  if (!alt || lsGet(KEY_STATE)) return;
-  if (alt.geraet_id) S.geraet_id = alt.geraet_id;
-  S.queue = (alt.queue || []).filter(q => q.typ !== 'Benutzer');
-  try { localStorage.removeItem('wmk-v1'); localStorage.removeItem('wmk-stamm-v1'); } catch (e) {}
-  lsSet(KEY_STATE, S);
-})();
 let D = lsGet(KEY_DATA);
-let ui = { page: null, drawer: false, acc: null, overlay: null, animDone: null, toast: null, toastNew: false, busy: false, kat: 'Alle', q: '', payGiven: null, payParts: [], payInput: '', confirm: null, msg: null, loginMsg: null };
+let ui = {
+  page: null,
+  drawer: false,
+  acc: null,
+  overlay: null,
+  animDone: null,
+  toast: null,
+  toastNew: false,
+  busy: false,
+  kat: 'Alle',
+  q: '',
+  payGiven: null,
+  payParts: [],
+  payInput: '',
+  confirm: null,
+  msg: null,
+  loginMsg: null
+};
 let net = { syncing: false, ok: null };
-const OV = {};   // Fenster über der Kasse (Warenkorb, Bezahlen, Info): { titel, body, footer, bind }
-const P = {};    // Seiten: { titel, eltern, body, leiste, bind, open, form }
+const OV = {}; // Fenster über der Kasse (Warenkorb, Bezahlen, Info): { titel, body, footer, bind }
+const P = {}; // Seiten: { titel, eltern, body, leiste, bind, open, form }
 
-function save() { const alt = Date.now() - 3 * 864e5; S.bons = S.bons.slice(-300); S.fehlerlog = (S.fehlerlog || []).filter(f => new Date(f.zeit).getTime() > alt).slice(-30); lsSet(KEY_STATE, S); }
-function keepDevice() { return { geraet_id: S.geraet_id, queue: S.queue, fehlerlog: S.fehlerlog, letzterAbgleich: S.letzterAbgleich, schrift: S.schrift, kachel: S.kachel, schriftAlt: true, uhr: S.uhr, installGezeigt: S.installGezeigt, unscharf: S.unscharf, rundgang: S.rundgang }; }
+function save() {
+  const alt = Date.now() - 3 * 864e5;
+  S.bons = S.bons.slice(-300);
+  S.fehlerlog = (S.fehlerlog || []).filter(f => new Date(f.zeit).getTime() > alt).slice(-30);
+  lsSet(KEY_STATE, S);
+}
+function keepDevice() {
+  return {
+    geraet_id: S.geraet_id,
+    queue: S.queue,
+    fehlerlog: S.fehlerlog,
+    letzterAbgleich: S.letzterAbgleich,
+    schrift: S.schrift,
+    kachel: S.kachel,
+    ruhig: S.ruhig,
+    uhr: S.uhr,
+    installGezeigt: S.installGezeigt,
+    rundgang: S.rundgang
+  };
+}
 
-const E = () => (D && D.einstellungen) || { schnellbetraege: [0.5, 1, 2, 5, 10, 20, 50], storno_anzahl: 2, abgleich_sekunden: 60, app_titel: 'Weihnachtsmarkt-Kasse', puffer_min: 30 };
+const E = () =>
+  (D && D.einstellungen) || {
+    schnellbetraege: [0.5, 1, 2, 5, 10, 20, 50],
+    storno_anzahl: 2,
+    abgleich_sekunden: 60,
+    app_titel: 'Weihnachtsmarkt-Kasse',
+    puffer_min: 30
+  };
 const KATS = () => (D && D.kategorien) || [];
 const PRODS = () => (D && D.produkte) || [];
 const STAENDE = () => (D && D.staende) || [];
@@ -74,7 +199,10 @@ const kat = name => KATS().find(k => k.kategorie === name) || { farbe: '#5E6A61'
 const stand = (id = S.stand_id) => STAENDE().find(s => s.stand_id === id);
 const marktVon = st => st && MAERKTE().find(m => m.markt_id === st.markt_id);
 const prod = pid => PRODS().find(p => p.produkt_id === pid);
-const standName = id => { const s = stand(id); return s ? s.name : ''; };
+const standName = id => {
+  const s = stand(id);
+  return s ? s.name : '';
+};
 const role = () => (S.user && S.user.rolle) || 'Helfer';
 const rang = () => ROLLEN[role()] || 1;
 const leitet = (sid = S.stand_id) => !!(sid && D && D.rechte && D.rechte.staende.includes(sid));
@@ -82,20 +210,50 @@ const eigeneHinweise = () => ((D && D.hinweise) || []).filter(h => !h.fremd);
 const fremdeHinweise = () => ((D && D.hinweise) || []).filter(h => h.fremd);
 const ungelesen = () => ((D && D.nachrichten) || []).filter(n => !n.gelesen);
 const hinweisZahl = () => eigeneHinweise().length + ungelesen().length;
+const meineProdukte = () => (S.user ? PRODS().filter(p => p.verantwortlich_id === S.user.benutzer_id) : []);
 const darfStand = (sid = S.stand_id) => !!(sid && D && D.rechte && (D.rechte.stand_aendern || []).includes(sid));
 const darfMarkt = mid => !!(mid && D && D.rechte && (D.rechte.markt_aendern || []).includes(mid));
 const verantwortliche = (art, ref) => ((D && D.verantwortung) || {})[art + ':' + ref] || [];
-const personName = id => { const p = ((D && D.personen) || []).find(x => x.benutzer_id === id); return p ? p.name : id === (S.user && S.user.benutzer_id) ? S.user.name : ''; };
+const personName = id => {
+  const p = ((D && D.personen) || []).find(x => x.benutzer_id === id);
+  return p ? p.name : id === (S.user && S.user.benutzer_id) ? S.user.name : '';
+};
 const meineAufgaben = () => ((D && D.checklisten) || []).filter(c => c.zustaendig_id === (S.user && S.user.benutzer_id) && !c.erledigt);
 const online = () => net.ok !== false;
 const GRUPPEN_L = () => (D && D.gruppen) || [];
 const gruppeName = id => (GRUPPEN_L().find(g => g.gruppe_id === id) || {}).name || '';
 /* Zugang über die eigene Schicht: rechnet die App selbst, damit es auch ohne Netz geht */
 function schichtJetzt(sid) {
-  const pf = E().puffer_min || 30, t = today(), m = nowMin(), ich = S.user && S.user.benutzer_id;
-  return ((D && D.schichten) || []).find(s => s.benutzer_id === ich && s.status === 'geplant' && s.datum === t && (!sid || s.stand_id === sid) && m >= toMin(s.von) - pf && m <= toMin(s.bis) + pf);
+  const pf = E().puffer_min || 30,
+    t = today(),
+    m = nowMin(),
+    ich = S.user && S.user.benutzer_id;
+  return ((D && D.schichten) || []).find(
+    s =>
+      s.benutzer_id === ich &&
+      s.status === 'geplant' &&
+      s.datum === t &&
+      (!sid || s.stand_id === sid) &&
+      m >= toMin(s.von) - pf &&
+      m <= toMin(s.bis) + pf
+  );
 }
-const needsCode = sid => !leitet(sid) && (S.zugang || {})[sid] !== today() && !schichtJetzt(sid);
+/* Ohne Code und Schicht: nach Schichtende oder als Aushilfe weiter kassieren, jeder Bon geht zur Bestätigung */
+const gesperrt = sid => ((D && D.gesperrt) || []).includes(sid);
+function kassenModus(sid = S.stand_id) {
+  if (!sid || leitet(sid) || (S.zugang || {})[sid] === today() || schichtJetzt(sid) || gesperrt(sid)) return null;
+  const ich = S.user && S.user.benutzer_id,
+    m = nowMin();
+  if (
+    ((D && D.schichten) || []).some(
+      s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant' && toMin(s.bis) < m
+    )
+  )
+    return 'nachschicht';
+  if (S.aushilfe && S.aushilfe[sid] === today()) return 'aushilfe';
+  return null;
+}
+const needsCode = sid => !leitet(sid) && (S.zugang || {})[sid] !== today() && !schichtJetzt(sid) && !kassenModus(sid);
 
 function preis(p, st = stand()) {
   if (!p) return 0;
@@ -115,25 +273,37 @@ function availOf(sid, pid) {
 }
 function sortimentFor(st) {
   if (!st) return [];
-  return PRODS().filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
+  return PRODS()
+    .filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
     .sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.sortierung - b.sortierung);
 }
 function inStandzeit(st, d = new Date()) {
-  const tag = d.toLocaleDateString('sv-SE'), m = d.getHours() * 60 + d.getMinutes(), pf = E().puffer_min || 30;
-  return (st && st.standzeiten || []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
+  const tag = d.toLocaleDateString('sv-SE'),
+    m = d.getHours() * 60 + d.getMinutes(),
+    pf = E().puffer_min || 30;
+  return ((st && st.standzeiten) || []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
 }
 function cartLines() {
-  return Object.entries(S.cart).filter(([pid, q]) => q > 0 && prod(pid)).map(([pid, menge]) => { const p = prod(pid); const e = preis(p); return { p, menge, einzel: e, summe: e * menge }; });
+  return Object.entries(S.cart)
+    .filter(([pid, q]) => q > 0 && prod(pid))
+    .map(([pid, menge]) => {
+      const p = prod(pid);
+      const e = preis(p);
+      return { p, menge, einzel: e, summe: e * menge };
+    });
 }
 const cartTotal = () => cartLines().reduce((a, l) => a + l.summe, 0);
 const cartCount = () => cartLines().reduce((a, l) => a + l.menge, 0);
-const imgUrl = (ordner, name) => { const x = IMG[ordner + ':' + name]; return x ? x.url : (DEMO && window.KASSE_DEMO && window.KASSE_DEMO.bilder[name]) || ''; };
-
+const imgUrl = (ordner, name) => {
+  const x = IMG[ordner + ':' + name];
+  return x ? x.url : (DEMO && window.KASSE_DEMO && window.KASSE_DEMO.bilder[name]) || '';
+};
 
 /* ---------- Schnittstelle ---------- */
 function uhrPruefen(r, t0) {
   if (!r || !r.zeit) return;
-  const t1 = Date.now(), server = new Date(r.zeit).getTime();
+  const t1 = Date.now(),
+    server = new Date(r.zeit).getTime();
   if (isNaN(server) || t1 - t0 > 8000) return;
   S.uhr = Math.round(server - (t0 + t1) / 2);
 }
@@ -142,7 +312,10 @@ async function api(params, post) {
   const t0 = Date.now();
   if (DEMO) {
     await new Promise(r => setTimeout(r, window.DEMO_LATENZ || 150));
-    if (window.DEMO_NETZ === false) { net.ok = false; throw new TypeError('offline'); }
+    if (window.DEMO_NETZ === false) {
+      net.ok = false;
+      throw new TypeError('offline');
+    }
     net.ok = true;
     const r = window.DEMO_SERVER.call(p, post);
     uhrPruefen(r, t0);
@@ -152,28 +325,56 @@ async function api(params, post) {
   const timer = setTimeout(() => ctl.abort(), post ? 45000 : 25000);
   try {
     let res;
-    if (post) res = await fetch(API, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal, redirect: 'follow' });
+    if (post)
+      res = await fetch(API, {
+        method: 'POST',
+        body: JSON.stringify(p),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        signal: ctl.signal,
+        redirect: 'follow'
+      });
     else res = await fetch(API + (API.includes('?') ? '&' : '?') + new URLSearchParams(p).toString(), { signal: ctl.signal, redirect: 'follow' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
     let j;
-    try { j = JSON.parse(text); } catch (e) { throw new Error('Antwort der Schnittstelle unlesbar'); }
+    try {
+      j = JSON.parse(text);
+    } catch (e) {
+      throw new Error('Antwort der Schnittstelle unlesbar');
+    }
     net.ok = true;
     uhrPruefen(j, t0);
     return j;
   } catch (e) {
     if (e.name === 'AbortError' || e instanceof TypeError || /HTTP/.test(e.message)) net.ok = false;
     throw e;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 /* Diese Aufrufe tragen eine Kennung: nach einer Zeitüberschreitung führt der Server sie nicht doppelt aus */
-const EINMALIG = ['code_erzeugen', 'einladung_erstellen', 'nachricht_senden', 'produkt_speichern', 'stand_speichern', 'markt_speichern', 'benutzer_umbenennen'];
+const EINMALIG = [
+  'code_erzeugen',
+  'einladung_erstellen',
+  'nachricht_senden',
+  'produkt_speichern',
+  'stand_speichern',
+  'markt_speichern',
+  'benutzer_umbenennen'
+];
 const anfragen = {};
 async function call(params, post) {
   const k = EINMALIG.includes(params.aktion) ? params.aktion : null;
-  if (k) params = Object.assign({ anfrage_id: anfragen[k] = anfragen[k] || uid() }, params);
-  try { const r = await api(params, post); if (k) delete anfragen[k]; if (!r.ok) toast(esc(r.fehler === 'NICHT_ANGEMELDET' ? 'Bitte neu anmelden' : r.fehler)); return r; }
-  catch (e) { toast(net.ok === false ? 'Kein Netz' : esc(e.message)); return { ok: false }; }
+  if (k) params = Object.assign({ anfrage_id: (anfragen[k] = anfragen[k] || uid()) }, params);
+  try {
+    const r = await api(params, post);
+    if (k) delete anfragen[k];
+    if (!r.ok) toast(esc(r.fehler === 'NICHT_ANGEMELDET' ? 'Bitte neu anmelden' : r.fehler));
+    return r;
+  } catch (e) {
+    toast(net.ok === false ? 'Kein Netz' : esc(e.message));
+    return { ok: false };
+  }
 }
 /* fn ausführen, sobald alles aus der Warteschlange übertragen ist */
 function nachAbgleich(fn, n = 0) {
@@ -186,8 +387,18 @@ function nachAbgleich(fn, n = 0) {
 /* Knopf sperren, solange eine Anfrage läuft: kein doppeltes Auslösen */
 async function tue(btn, fn) {
   if (!btn || btn.dataset.busy) return;
-  btn.dataset.busy = '1'; btn.classList.add('busy'); btn.disabled = true;
-  try { await fn(); } finally { if (btn.isConnected) { delete btn.dataset.busy; btn.classList.remove('busy'); btn.disabled = false; } }
+  btn.dataset.busy = '1';
+  btn.classList.add('busy');
+  btn.disabled = true;
+  try {
+    await fn();
+  } finally {
+    if (btn.isConnected) {
+      delete btn.dataset.busy;
+      btn.classList.remove('busy');
+      btn.disabled = false;
+    }
+  }
 }
 
 /* Warteschlange: alles, was nicht auf die Antwort warten muss, wirkt sofort und wird im Hintergrund übertragen */
@@ -206,65 +417,116 @@ function lokal(en) {
   if (!D || en.typ !== 'Aktion') return;
   const d = en.data;
   if (d.aktion === 'schicht_speichern') {
-    const s = d.schicht, l = D.schichten || (D.schichten = []);
+    const s = d.schicht,
+      l = D.schichten || (D.schichten = []);
     const i = l.findIndex(x => x.schicht_id === s.schicht_id);
     const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
     const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
-      name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter, platzhalter: !s.benutzer_id,
-      status: leitet(s.stand_id) ? 'geplant' : 'vorgeschlagen', lokal: true });
-    if (i >= 0) l[i] = neu; else l.push(neu);
+      name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
+      platzhalter: !s.benutzer_id,
+      status: leitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
+      lokal: true
+    });
+    if (i >= 0) l[i] = neu;
+    else l.push(neu);
   } else if (d.aktion === 'schicht_loeschen') {
-    D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
+    if (d.anfrage) {
+      const x = (D.schichten || []).find(y => y.schicht_id === d.schicht_id);
+      if (x) x.loeschen = true;
+    } else D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
   } else if (d.aktion === 'nachricht_gelesen') {
-    (D.nachrichten || []).forEach(n => { if (d.id === 'alle' || n.id === d.id) n.gelesen = true; });
+    (D.nachrichten || []).forEach(n => {
+      if (d.id === 'alle' || n.id === d.id) n.gelesen = true;
+    });
   } else if (d.aktion === 'checkpunkt_speichern') {
-    const p = d.punkt, l = D.checklisten || (D.checklisten = []);
+    const p = d.punkt,
+      l = D.checklisten || (D.checklisten = []);
     const i = l.findIndex(x => x.punkt_id === p.punkt_id);
-    const neu = Object.assign({ erledigt: false, sortierung: (l.length + 1) * 10 }, i >= 0 ? l[i] : {}, p, { zustaendig: p.zustaendig_id ? personName(p.zustaendig_id) : p.platzhalter || '', platzhalter: !p.zustaendig_id && !!p.platzhalter });
-    if (i >= 0) l[i] = neu; else l.push(neu);
+    const neu = Object.assign({ erledigt: false, sortierung: (l.length + 1) * 10 }, i >= 0 ? l[i] : {}, p, {
+      zustaendig: p.zustaendig_id ? personName(p.zustaendig_id) : p.platzhalter || '',
+      platzhalter: !p.zustaendig_id && !!p.platzhalter
+    });
+    if (i >= 0) l[i] = neu;
+    else l.push(neu);
   } else if (d.aktion === 'checkpunkt_loeschen') {
     D.checklisten = (D.checklisten || []).filter(x => x.punkt_id !== d.punkt_id);
   } else if (d.aktion === 'checkpunkt_haken') {
-    const c = (D.checklisten || []).find(x => x.punkt_id === d.punkt_id); if (c) { c.erledigt = d.erledigt; c.erledigt_von = S.user.name; }
+    const c = (D.checklisten || []).find(x => x.punkt_id === d.punkt_id);
+    if (c) {
+      c.erledigt = d.erledigt;
+      c.erledigt_von = S.user.name;
+    }
   } else if (d.aktion === 'hinweis_aktion') {
     D.hinweise = (D.hinweise || []).filter(h => !(h.typ === d.typ && h.id === d.id));
     if (d.typ === 'schicht' || d.typ === 'verknuepfung') {
       const s = (D.schichten || []).find(x => x.schicht_id === d.id);
-      if (s && d.aktion2 === 'ja' && s.ersetzt) { const alt = s.ersetzt; s.ersetzt = ''; D.schichten = D.schichten.filter(x => x.schicht_id !== alt); }
-      if (s) { if (d.aktion2 === 'ja') s.status = 'geplant'; else if (d.typ === 'schicht') s.status = 'abgelehnt'; else { s.status = 'geplant'; s.benutzer_id = ''; s.platzhalter = true; } }
+      if (s && d.aktion2 === 'ja' && s.ersetzt) {
+        const alt = s.ersetzt;
+        s.ersetzt = '';
+        D.schichten = D.schichten.filter(x => x.schicht_id !== alt);
+      }
+      if (s) {
+        if (d.aktion2 === 'ja') s.status = 'geplant';
+        else if (d.typ === 'schicht') s.status = 'abgelehnt';
+        else {
+          s.status = 'geplant';
+          s.benutzer_id = '';
+          s.platzhalter = true;
+        }
+      }
     }
-    if (d.typ === 'ausverkauft' && d.aktion2 === 'nein') { const [sid, pid] = d.id.split('|'); D.verfuegbarkeit = (D.verfuegbarkeit || []).filter(v => !(v.stand_id === sid && v.produkt_id === pid)); }
+    if (d.typ === 'ausverkauft' && d.aktion2 === 'nein') {
+      const [sid, pid] = d.id.split('|');
+      D.verfuegbarkeit = (D.verfuegbarkeit || []).filter(v => !(v.stand_id === sid && v.produkt_id === pid));
+    }
   }
 }
 const wartet = id => S.queue.some(q => q.typ === 'Aktion' && ((q.data.schicht && q.data.schicht.schicht_id === id) || q.data.schicht_id === id));
 
 async function sync() {
-  if (net.syncing) { net.again = true; return; }
+  if (net.syncing) {
+    net.again = true;
+    return;
+  }
   if (!S.user && !S.queue.length) return;
   const angemeldet = S.user && S.user.status === 'aktiv';
-  net.syncing = true; paintChip();
+  net.syncing = true;
+  paintChip();
   if (S.user && !D) render();
-  let changed = false, vNachSync = null;
+  let changed = false,
+    vNachSync = null;
   try {
     let stamm = null;
     while (S.queue.length) {
       const batch = S.queue.slice(0, batch1(S.queue));
       // letzte Übertragung: neue Daten gleich mitbringen lassen
       const letzte = batch.length === S.queue.length && S.user && angemeldet;
-      const r = await api(Object.assign({ aktion: 'sync', eintraege: batch }, letzte ? { mit_stamm: true, stamm_v: D ? D.v || '' : '', stamm_hash: D ? D.hash || '' : '' } : {}), true);
+      const r = await api(
+        Object.assign(
+          { aktion: 'sync', eintraege: batch },
+          letzte ? { mit_stamm: true, stamm_v: D ? D.v || '' : '', stamm_hash: D ? D.hash || '' : '' } : {}
+        ),
+        true
+      );
       if (!r.ok) throw new Error(r.fehler || 'Abgleich abgelehnt');
-      vNachSync = r.v || null; stamm = r.stamm || null;
+      vNachSync = r.v || null;
+      stamm = r.stamm || null;
       const done = new Set(r.erledigt || []);
       (r.fehler || []).forEach(f => {
-        done.add(f.id); changed = true;
+        done.add(f.id);
+        changed = true;
         S.fehlerlog.push({ zeit: new Date().toISOString(), typ: f.typ, fehler: f.fehler });
         toast('Nicht gespeichert: ' + esc(f.fehler));
       });
       // Bestätigtes bis zum nächsten Stammdaten-Abruf behalten, sonst springt die Anzeige kurz zurück
-      S.queue.filter(q => done.has(q.id) && q.typ === 'Verfuegbarkeit' && D).forEach(q => {
-        const l = D.verfuegbarkeit || (D.verfuegbarkeit = []), x = l.find(v => v.stand_id === q.data.stand_id && v.produkt_id === q.data.produkt_id);
-        if (x) x.status = q.data.status; else l.push({ stand_id: q.data.stand_id, produkt_id: q.data.produkt_id, status: q.data.status });
-      });
+      S.queue
+        .filter(q => done.has(q.id) && q.typ === 'Verfuegbarkeit' && D)
+        .forEach(q => {
+          const l = D.verfuegbarkeit || (D.verfuegbarkeit = []),
+            x = l.find(v => v.stand_id === q.data.stand_id && v.produkt_id === q.data.produkt_id);
+          if (x) x.status = q.data.status;
+          else l.push({ stand_id: q.data.stand_id, produkt_id: q.data.produkt_id, status: q.data.status });
+        });
       S.queue = S.queue.filter(q => !done.has(q.id));
       save();
       if (!done.size) break;
@@ -276,43 +538,87 @@ async function sync() {
       const vorher = JSON.stringify([D, S.user, S.zugang]);
       applyStamm(stamm);
       changed = changed || vorher !== JSON.stringify([D, S.user, S.zugang]);
-      S.letzterAbgleich = new Date().toISOString(); S.letzterFehler = null; save(); loadImages();
+      S.letzterAbgleich = new Date().toISOString();
+      S.letzterFehler = null;
+      save();
+      loadImages();
       return;
     }
     // Nur Bons übertragen und nichts Neues: Stammdaten nicht erneut holen
-    if (vNachSync && D && D.v === vNachSync && angemeldet && Date.now() - (net.stammZeit || 0) < 300000) { S.letzterAbgleich = new Date().toISOString(); S.letzterFehler = null; save(); return; }
+    if (vNachSync && D && D.v === vNachSync && angemeldet && Date.now() - (net.stammZeit || 0) < 300000) {
+      S.letzterAbgleich = new Date().toISOString();
+      S.letzterFehler = null;
+      save();
+      return;
+    }
     const st = await api({ aktion: 'stammdaten', hash: angemeldet && D ? D.hash || '' : '', v: angemeldet && D ? D.v || '' : '' });
     net.stammZeit = Date.now();
     const vorher = JSON.stringify([D, S.user, S.zugang]);
     applyStamm(st);
     changed = changed || vorher !== JSON.stringify([D, S.user, S.zugang]);
-    S.letzterAbgleich = new Date().toISOString(); S.letzterFehler = null;
+    S.letzterAbgleich = new Date().toISOString();
+    S.letzterFehler = null;
     save();
     loadImages();
   } catch (e) {
-    S.letzterFehler = (e.name === 'AbortError' ? 'Zeitüberschreitung' : String(e.message || e)); save();
+    S.letzterFehler = e.name === 'AbortError' ? 'Zeitüberschreitung' : String(e.message || e);
+    save();
   } finally {
     net.syncing = false;
     softRender(changed || !D);
-    if (net.again) { net.again = false; setTimeout(sync, 50); }
+    if (net.again) {
+      net.again = false;
+      setTimeout(sync, 50);
+    }
   }
 }
 
 function applyStamm(st) {
   if (!st.ok) {
-    if (st.abgemeldet || st.fehler === 'NICHT_ANGEMELDET') { ui.loginMsg = 'Auf einem anderen Gerät angemeldet.'; S = Object.assign(defaultState(), keepDevice()); D = null; ui.page = null; ui.drawer = false; ui.overlay = null; }
-    else throw new Error(st.fehler);
+    if (st.abgemeldet || st.fehler === 'NICHT_ANGEMELDET') {
+      ui.loginMsg = 'Auf einem anderen Gerät angemeldet.';
+      S = Object.assign(defaultState(), keepDevice());
+      D = null;
+      ui.page = null;
+      ui.drawer = false;
+      ui.overlay = null;
+    } else throw new Error(st.fehler);
     return;
   }
   if (!st.version || !/^2\.[1-9]/.test(String(st.version))) throw new Error('Schnittstelle ist noch Version ' + (st.version || '1.x'));
-  if (st.benutzer) Object.assign(S.user, { rolle: st.benutzer.rolle, status: st.benutzer.status, name: st.benutzer.name, gruppe_id: st.benutzer.gruppe_id || '' });
+  if (st.benutzer)
+    Object.assign(S.user, { rolle: st.benutzer.rolle, status: st.benutzer.status, name: st.benutzer.name, gruppe_id: st.benutzer.gruppe_id || '' });
   if (!st.benutzer || st.benutzer.status !== 'aktiv') return;
-  if (st.gleich && D) { D.v = st.v; autoStand(); return; }   // nichts geändert
+  if (st.gleich && D) {
+    D.v = st.v;
+    autoStand();
+    return;
+  } // nichts geändert
   if (!(st.unveraendert && D)) {
-    D = { einstellungen: st.einstellungen, aufgaben: st.aufgaben, kategorien: st.kategorien, produkte: st.produkte, maerkte: st.maerkte, staende: st.staende, preise: st.preise, verfuegbarkeit: st.verfuegbarkeit, gruppen: st.gruppen || [], hash: st.hash };
+    D = {
+      einstellungen: st.einstellungen,
+      aufgaben: st.aufgaben,
+      kategorien: st.kategorien,
+      produkte: st.produkte,
+      maerkte: st.maerkte,
+      staende: st.staende,
+      preise: st.preise,
+      verfuegbarkeit: st.verfuegbarkeit,
+      gruppen: st.gruppen || [],
+      hash: st.hash
+    };
   }
-  Object.assign(D, { v: st.v || '', rechte: st.rechte, hinweise: st.hinweise || [], nachrichten: st.nachrichten || [], schichten: st.schichten || [], personen: st.personen || [],
-    checklisten: st.checklisten || [], verantwortung: st.verantwortung || {}, vorlagen: st.vorlagen || [] });
+  Object.assign(D, {
+    v: st.v || '',
+    rechte: st.rechte,
+    hinweise: st.hinweise || [],
+    nachrichten: st.nachrichten || [],
+    schichten: st.schichten || [],
+    personen: st.personen || [],
+    checklisten: st.checklisten || [],
+    verantwortung: st.verantwortung || {},
+    vorlagen: st.vorlagen || []
+  });
   S.queue.forEach(lokal);
   lsSet(KEY_DATA, D);
   const hatte = S.stand_id && !needsCode(S.stand_id);
@@ -327,21 +633,37 @@ function autoStand() {
   if (!s || S.autoStand === s.schicht_id || !stand(s.stand_id)) return;
   S.autoStand = s.schicht_id;
   if (S.stand_id === s.stand_id || cartCount() || S.nachtrag || ui.page || ui.overlay) return;
-  S.stand_id = s.stand_id; S.cart = {}; ui.kat = 'Alle'; ui.q = '';
+  S.stand_id = s.stand_id;
+  S.cart = {};
+  ui.kat = 'Alle';
+  ui.q = '';
   setTimeout(() => toast('Deine Schicht: ' + esc(s.aufgabe) + ' · ' + esc(standName(s.stand_id))), 50);
 }
 /* Fotos machen Einträge groß: dann weniger je Übertragung */
-function batch1(q) { let n = 0, g = 0; for (const e of q) { const b = e.data && e.data.bild; g += typeof b === 'string' ? b.length : b && b.data ? b.data.length : 300; n++; if (n >= 40 || g > 2500000) break; } return Math.max(1, n); }
+function batch1(q) {
+  let n = 0,
+    g = 0;
+  for (const e of q) {
+    const b = e.data && e.data.bild;
+    g += typeof b === 'string' ? b.length : b && b.data ? b.data.length : 300;
+    n++;
+    if (n >= 40 || g > 2500000) break;
+  }
+  return Math.max(1, n);
+}
 
 async function loadImages() {
   if (DEMO || !D || loadImages.running) return;
   loadImages.running = true;
   try {
     const want = { bilder: new Map(), info: new Map() };
-    const liste = S.stand_id ? sortimentFor(stand()) : [];
+    const liste = ui.service ? serviceProdukte() : S.stand_id ? sortimentFor(stand()) : [];
+    const fehlt = (k, t) => !IMG[k] || (t && IMG[k].t !== t);
     liste.forEach(p => {
-      if (p.bild && (!IMG['bilder:' + p.bild] || IMG['bilder:' + p.bild].t !== p.bild_t)) want.bilder.set(p.bild, p.bild_t);
-      (p.info || []).forEach(i => { if (i.typ === 'bild' && (!IMG['info:' + i.name] || IMG['info:' + i.name].t !== i.t)) want.info.set(i.name, i.t); });
+      if (p.bild && fehlt('bilder:' + p.bild, p.bild_t)) want.bilder.set(p.bild, p.bild_t);
+      (p.info || []).forEach(i => {
+        if (i.typ === 'bild' && fehlt('info:' + i.name, i.t)) want.info.set(i.name, i.t);
+      });
     });
     for (const ordner of ['bilder', 'info']) {
       const names = [...want[ordner].keys()];
@@ -352,21 +674,42 @@ async function loadImages() {
         for (const [n, f] of Object.entries(r.dateien || {})) {
           if (!f.data) continue;
           const v = { t: f.t, url: 'data:' + f.mime + ';base64,' + f.data };
-          IMG[ordner + ':' + n] = v; IDB.put(ordner + ':' + n, v); neu++;
+          IMG[ordner + ':' + n] = v;
+          IDB.put(ordner + ':' + n, v);
+          neu++;
         }
         if (neu) softRender(true);
       }
     }
-  } catch (e) { /* später erneut */ } finally { loadImages.running = false; }
+  } catch (e) {
+    /* später erneut */
+  } finally {
+    loadImages.running = false;
+  }
+}
+
+/* Einzelne Bilder nachladen, z. B. für Vorschläge (nur im Speicher) */
+async function bilderHolen(namen) {
+  const n = [...new Set(namen.filter(x => x && !IMG['bilder:' + x]))].slice(0, 8);
+  if (!n.length || DEMO) return;
+  try {
+    const r = await api({ aktion: 'dateien', ordner: 'bilder', namen: n.join('|') });
+    Object.entries((r && r.dateien) || {}).forEach(([k, f]) => {
+      if (f.data) IMG['bilder:' + k] = { t: f.t, url: 'data:' + f.mime + ';base64,' + f.data };
+    });
+    softRender(true);
+  } catch (e) {}
 }
 
 /* ---------- Symbole ---------- */
-const svg = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const svg = (d, w = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const I = {
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>', 2.2),
   x: svg('<path d="M6 6l12 12M18 6 6 18"/>', 2.4),
   netz: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="15" width="3.6" height="5" rx="1"/><rect x="8.5" y="11" width="3.6" height="9" rx="1"/><rect x="14" y="7" width="3.6" height="13" rx="1"/><rect x="19.5" y="3" width="3.6" height="17" rx="1" opacity=".55"/></svg>',
-  netzAus: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="15" width="3.6" height="5" rx="1"/><rect x="8.5" y="11" width="3.6" height="9" rx="1" opacity=".35"/><rect x="14" y="7" width="3.6" height="13" rx="1" opacity=".35"/><path d="M15 3l7 7M22 3l-7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  netzAus:
+    '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="15" width="3.6" height="5" rx="1"/><rect x="8.5" y="11" width="3.6" height="9" rx="1" opacity=".35"/><rect x="14" y="7" width="3.6" height="13" rx="1" opacity=".35"/><path d="M15 3l7 7M22 3l-7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 2.2),
   bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
   cart: svg('<path d="M3 4h2l2.4 11h10.2L20 7H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>'),
@@ -376,7 +719,9 @@ const I = {
   plus: svg('<path d="M12 5v14M5 12h14"/>', 2.2),
   chart: svg('<path d="M5 20V10M12 20V4M19 20v-7"/>', 2.2),
   pin: svg('<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>'),
-  users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.6 3.5 5.2"/>'),
+  users: svg(
+    '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.6 3.5 5.2"/>'
+  ),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6.5 8-6.5s7 2.5 8 6.5"/>'),
   cal: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
@@ -396,17 +741,22 @@ const I = {
   back: svg('<path d="m15 5-7 7 7 7"/>', 2.4),
   down: svg('<path d="m6 9 6 6 6-6"/>', 2.4),
   sync: svg('<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M4 4v4h4M20 20v-4h-4"/>'),
-  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', 1.6)
+  gear: svg(
+    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    1.6
+  )
 };
 
 /* ---------- Rahmen ---------- */
 const app = document.getElementById('app');
-const ladeHtml = '<p class="center"><span class="spin"></span></p>';
+const ladeHtml = '<div class="skelett" aria-label="Lädt"><span></span><span></span><span></span></div>';
+const spinHtml = '<p class="center"><span class="spin"></span></p>';
 const listeLeer = t => `<p class="empty">${esc(t)}</p>`;
 
 /* Verbindungsanzeige: Balken wie beim Handyempfang, Zahl = noch nicht übertragene Einträge */
 function chipHtml() {
-  const n = S.queue.length, off = !online();
+  const n = S.queue.length,
+    off = !online();
   const label = off ? 'Offline' + (n ? ', ' + n + ' wartend' : '') : n ? n + ' werden übertragen' : 'Verbunden, alles übertragen';
   return `<button class="netz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
 }
@@ -414,7 +764,8 @@ function paintChip() {
   const c = document.getElementById('chip');
   if (!c) return;
   c.outerHTML = chipHtml();
-  const n = document.getElementById('chip'); if (n) n.addEventListener('click', () => go('abgleich'));
+  const n = document.getElementById('chip');
+  if (n) n.addEventListener('click', () => go('abgleich'));
 }
 function softRender(changed) {
   const ae = document.activeElement;
@@ -428,31 +779,49 @@ const dock = () => window.innerWidth >= 900;
 function render() {
   save();
   const gedockt = !!(S.user && D && S.user.status === 'aktiv' && dock());
-  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '');
+  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '');
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
   if (!S.user) return renderStart();
   if (S.user.status === 'wartet') return renderWartet();
   if (S.user.status === 'gesperrt') return renderInfo('Zugang gesperrt');
   if (!D) return renderErsteDaten();
-  if (GRUPPEN_L().length && !S.user.gruppe_id && !(rang() >= 4 && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page))) return renderGruppeWaehlen();
+  if (GRUPPEN_L().length && !S.user.gruppe_id && !(rang() >= 4 && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
+    return renderGruppeWaehlen();
   if (S.stand_id && !stand()) S.stand_id = null;
   if (ui.page && (!P[ui.page] || (P[ui.page].stand && !S.stand_id))) ui.page = null;
   if (gedockt) ui.drawer = false;
 
-  const keep = sel => { const el = app.querySelector(sel); return el ? [el.scrollTop, el.scrollLeft] : null; };
-  const pos = { gw: keep('#gw'), chips: keep('.filters .chips'), pb: keep('#pb'), page: render.page, dr: keep('.drawer .dbody'), sb: keep('.sheet .body'), ov: render.ov };
+  const keep = sel => {
+    const el = app.querySelector(sel);
+    return el ? [el.scrollTop, el.scrollLeft] : null;
+  };
+  const pos = {
+    gw: keep('#gw'),
+    chips: keep('.filters .chips'),
+    pb: keep('#pb'),
+    page: render.page,
+    dr: keep('.drawer .dbody'),
+    sb: keep('.sheet .body'),
+    ov: render.ov
+  };
   // Kassenliste: Position merken, auch über Unterseiten hinweg (z. B. Produkt bearbeiten)
   if (pos.gw) render.gw = { pos: pos.gw, stand: S.stand_id, service: !!ui.service, kat: ui.kat };
   else if (render.gw && render.gw.stand === S.stand_id && render.gw.service === !!ui.service && render.gw.kat === ui.kat) pos.gw = render.gw.pos;
 
   let main, bindMain;
-  if (ui.page) { [main, bindMain] = seite(ui.page); }
-  else if (!S.stand_id) { [main, bindMain] = seite('staende'); }
-  else if (needsCode(S.stand_id) && !S.nachtrag) { [main, bindMain] = codeAnsicht(); }
-  else { [main, bindMain] = kasse(); }
+  if (ui.page) {
+    [main, bindMain] = seite(ui.page);
+  } else if (!S.stand_id) {
+    [main, bindMain] = seite('staende');
+  } else if (needsCode(S.stand_id) && !S.nachtrag) {
+    [main, bindMain] = codeAnsicht();
+  } else {
+    [main, bindMain] = kasse();
+  }
 
-  const st = stand(), m = marktVon(st);
+  const st = stand(),
+    m = marktVon(st);
   const abw = Math.abs(S.uhr || 0) > 300000 ? Math.round(Math.abs(S.uhr) / 60000) : 0;
   app.innerHTML = `<header class="top">
       <button class="logo" data-home aria-label="Zur Kasse"><img src="icon-192.png" alt=""></button>
@@ -472,29 +841,59 @@ function render() {
   bindUebungBand(app);
   bindFrLeiste(app);
   app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
-  app.querySelector('[data-ort]').addEventListener('click', () => { const z = ortZiel()[0]; verlassen(() => z ? go(z) : home()); });
+  app.querySelector('[data-ort]').addEventListener('click', () => {
+    const z = ortZiel()[0];
+    verlassen(() => (z ? go(z) : home()));
+  });
   const bu = app.querySelector('[data-burger]');
-  if (bu) bu.addEventListener('click', () => { ui.drawer = !ui.drawer; if (ui.drawer && !ui.acc) ui.acc = accFuer(ui.page); drawerUmschalten(); });
+  if (bu)
+    bu.addEventListener('click', () => {
+      ui.drawer = !ui.drawer;
+      if (ui.drawer && !ui.acc) ui.acc = accFuer(ui.page);
+      drawerUmschalten();
+    });
   app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
   if (ui.drawer || gedockt) bindDrawer(gedockt);
   renderSheet();
   rueckgeldFenster();
   if (ui.tour) tourZeichnen();
-  const restore = (sel, v) => { const el = app.querySelector(sel); if (el && v) { el.scrollTop = v[0]; el.scrollLeft = v[1]; } };
-  restore('#gw', pos.gw); restore('.filters .chips', pos.chips); restore('.drawer .dbody', pos.dr);
+  if (ui.toast) app.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${ui.toast}</div>`); // Hinweis überlebt das Neuzeichnen
+  const restore = (sel, v) => {
+    const el = app.querySelector(sel);
+    if (el && v) {
+      el.scrollTop = v[0];
+      el.scrollLeft = v[1];
+    }
+  };
+  restore('#gw', pos.gw);
+  restore('.filters .chips', pos.chips);
+  restore('.drawer .dbody', pos.dr);
   if (pos.page === ui.page) restore('#pb', pos.pb);
   if (pos.ov === ui.overlay) restore('.sheet .body', pos.sb);
-  render.page = ui.page; render.ov = ui.overlay;
+  render.page = ui.page;
+  render.ov = ui.overlay;
   nachSpeichernPruefen();
   if (!S.installGezeigt && installMoeglich() && !ui.overlay && !ui.page) setTimeout(installHinweis, 800);
-  else if (!S.rundgang && !ui.tour && !UEBUNG && !ui.overlay && !ui.page && app.querySelector('.grid .tile')) setTimeout(() => { if (!S.rundgang && !ui.page && !ui.overlay) tourStarten(); }, 600);
+  else if (!S.rundgang && !ui.tour && !UEBUNG && !ui.overlay && !ui.page && app.querySelector('.grid .tile'))
+    setTimeout(() => {
+      if (!S.rundgang && !ui.page && !ui.overlay) tourStarten();
+    }, 600);
 }
 /* Menü auf- und zuklappen, ohne die Seite neu aufzubauen (Eingaben bleiben erhalten) */
 function drawerUmschalten() {
-  const alt = app.querySelector('[data-dscrim]'); if (alt) alt.remove();
+  const alt = app.querySelector('[data-dscrim]');
+  if (alt) alt.remove();
   const bu = app.querySelector('[data-burger]');
-  if (bu) { bu.classList.toggle('auf', ui.drawer); bu.innerHTML = ui.drawer ? I.x : I.menu; bu.setAttribute('aria-expanded', ui.drawer); bu.setAttribute('aria-label', ui.drawer ? 'Menü schließen' : 'Menü'); }
-  if (!ui.drawer) { ui.drawerShown = false; return; }
+  if (bu) {
+    bu.classList.toggle('auf', ui.drawer);
+    bu.innerHTML = ui.drawer ? I.x : I.menu;
+    bu.setAttribute('aria-expanded', ui.drawer);
+    bu.setAttribute('aria-label', ui.drawer ? 'Menü schließen' : 'Menü');
+  }
+  if (!ui.drawer) {
+    ui.drawerShown = false;
+    return;
+  }
   app.insertAdjacentHTML('beforeend', drawerHtml(false));
   bindDrawer(false);
 }
@@ -513,62 +912,106 @@ function seite(name) {
   const titel = typeof p.titel === 'function' ? p.titel() : p.titel;
   const eltern = p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern);
   const leiste = p.leiste ? p.leiste() : '';
-  const html = `<section class="page" aria-label="${esc(titel)}">
+  const html = `<section class="page${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
       <div class="phead">${eltern ? `<button class="pback" data-back aria-label="Zurück">${I.back}</button>` : ''}<h1>${esc(titel)}</h1>${p.kopf ? p.kopf() : ''}</div>
       <div class="pbody" id="pb">${p.body()}</div>
       ${leiste ? `<div class="pbar">${leiste}</div>` : ''}
     </section>`;
-  return [html, root => {
-    const s = root.querySelector('.page');
-    const b = s.querySelector('[data-back]'); if (b) b.addEventListener('click', () => verlassen(() => go(eltern, { zurueck: true })));
-    s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
-    aenderungMerken(s, name);
-    if (p.bind) p.bind(s);
-  }];
+  return [
+    html,
+    root => {
+      const s = root.querySelector('.page');
+      const b = s.querySelector('[data-back]');
+      if (b) b.addEventListener('click', () => verlassen(() => go(eltern, { zurueck: true })));
+      s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
+      aenderungMerken(s, name);
+      if (p.bind) p.bind(s);
+    }
+  ];
 }
 
 /* ---------- Ungespeicherte Änderungen: beim Verlassen nachfragen ---------- */
 const SICHERN = '[data-spe], [data-x="spe"], [data-send]';
 const KEINE_AENDERUNG = '[data-go], [data-back], [data-x="abbr"], [data-nav], [data-zoom], [data-x="del"], [data-del], [data-delfrage], [data-nein]';
 function aenderungMerken(s, name) {
-  if (ui.dirtyPage !== name) { ui.dirty = false; ui.dirtyPage = name; }
+  if (ui.dirtyPage !== name) {
+    ui.dirty = false;
+    ui.dirtyPage = name;
+  }
   const merke = e => {
     if (e.isTrusted === false) return;
     const t = e.target;
-    if (t.closest && t.closest('[data-sofort]')) return;   // wirkt sofort, kein Speichern nötig
+    if (t.closest && t.closest('[data-sofort]')) return; // wirkt sofort, kein Speichern nötig
     if (e.type === 'click') {
-      const b = t.closest('button, [role="button"], label'); if (!b || !b.closest('.pbody')) return;
-      if (b.matches('[data-x="abbr"]')) { ui.dirty = false; return; }
-      if (b.matches(SICHERN)) { ui.speichert = Date.now(); return; }
+      const b = t.closest('button, [role="button"], label');
+      if (!b || !b.closest('.pbody')) return;
+      if (b.matches('[data-x="abbr"]')) {
+        ui.dirty = false;
+        return;
+      }
+      if (b.matches(SICHERN)) {
+        ui.speichert = Date.now();
+        return;
+      }
       if (b.matches(KEINE_AENDERUNG)) return;
     }
-    ui.dirty = true; ui.speichert = 0;
+    ui.dirty = true;
+    ui.speichert = 0;
   };
   s.addEventListener('input', merke, true);
   s.addEventListener('change', merke, true);
   s.addEventListener('click', merke, true);
-  const sb = s.querySelector('.pbar'); if (sb) sb.addEventListener('click', e => { if (e.target.closest(SICHERN)) ui.speichert = Date.now(); }, true);
+  const sb = s.querySelector('.pbar');
+  if (sb)
+    sb.addEventListener(
+      'click',
+      e => {
+        if (e.target.closest(SICHERN)) ui.speichert = Date.now();
+      },
+      true
+    );
 }
-const formAktiv = () => { const p = ui.page && P[ui.page]; return !!(p && p.form && app.querySelector('.page ' + SICHERN.split(', ').join(', .page '))); };
+const formAktiv = () => {
+  const p = ui.page && P[ui.page];
+  return !!(p && p.form && app.querySelector('.page ' + SICHERN.split(', ').join(', .page ')));
+};
 const ungespeichert = () => !!(ui.dirty && ui.dirtyPage === ui.page && formAktiv() && !(ui.speichert && Date.now() - ui.speichert < 30000));
 function verlassen(fn) {
   if (!ungespeichert()) return fn();
   ui.ziel = fn;
-  const alt = app.querySelector('[data-ungesp]'); if (alt) alt.remove();
-  if (ui.drawer && !dock()) { ui.drawer = false; drawerUmschalten(); }
-  app.insertAdjacentHTML('beforeend', `<div class="scrim" data-ungesp><section class="sheet anim" role="dialog" aria-modal="true" aria-label="Änderungen speichern?">
+  const alt = app.querySelector('[data-ungesp]');
+  if (alt) alt.remove();
+  if (ui.drawer && !dock()) {
+    ui.drawer = false;
+    drawerUmschalten();
+  }
+  app.insertAdjacentHTML(
+    'beforeend',
+    `<div class="scrim" data-ungesp><section class="sheet anim" role="dialog" aria-modal="true" aria-label="Änderungen speichern?">
     <header><h2>Änderungen speichern?</h2><button class="close" data-u="zu" aria-label="Schließen">×</button></header>
-    <footer><button class="btn ghost" data-u="weg">Verwerfen</button><button class="btn" style="flex:1" data-u="ja">Speichern</button></footer></section></div>`);
+    <footer><button class="btn ghost" data-u="weg">Verwerfen</button><button class="btn" style="flex:1" data-u="ja">Speichern</button></footer></section></div>`
+  );
   const r = app.querySelector('[data-ungesp]');
   const zu = () => r.remove();
-  r.addEventListener('click', e => { if (e.target === r) zu(); });
+  r.addEventListener('click', e => {
+    if (e.target === r) zu();
+  });
   r.querySelector('[data-u="zu"]').addEventListener('click', zu);
-  r.querySelector('[data-u="weg"]').addEventListener('click', () => { zu(); ui.dirty = false; const p = P[ui.page]; if (p && p.verwerfen) p.verwerfen(); const f = ui.ziel; ui.ziel = null; f(); });
+  r.querySelector('[data-u="weg"]').addEventListener('click', () => {
+    zu();
+    ui.dirty = false;
+    const p = P[ui.page];
+    if (p && p.verwerfen) p.verwerfen();
+    const f = ui.ziel;
+    ui.ziel = null;
+    f();
+  });
   r.querySelector('[data-u="ja"]').addEventListener('click', () => {
     zu();
     const b = app.querySelector('.page ' + SICHERN.split(', ').join(', .page '));
     if (!b) return;
-    ui.nachSpeichern = { fn: ui.ziel, t: Date.now(), seite: ui.page }; ui.ziel = null;
+    ui.nachSpeichern = { fn: ui.ziel, t: Date.now(), seite: ui.page };
+    ui.ziel = null;
     b.click();
   });
 }
@@ -576,43 +1019,86 @@ function verlassen(fn) {
 function nachSpeichernPruefen() {
   const n = ui.nachSpeichern;
   if (!n) return;
-  if (Date.now() - n.t > 20000) { ui.nachSpeichern = null; return; }
+  if (Date.now() - n.t > 20000) {
+    ui.nachSpeichern = null;
+    return;
+  }
   if (ui.page === n.seite && formAktiv() && ui.dirty) return;
-  ui.nachSpeichern = null; ui.dirty = false;
+  ui.nachSpeichern = null;
+  ui.dirty = false;
   setTimeout(n.fn, 0);
 }
-function gespeichert() { ui.dirty = false; nachSpeichernPruefen(); }
+function gespeichert() {
+  ui.dirty = false;
+  nachSpeichernPruefen();
+}
 
 function go(name, data) {
-  if (ui.nachSpeichern && ui.page === ui.nachSpeichern.seite && !OV[name]) { const f = ui.nachSpeichern.fn; ui.nachSpeichern = null; ui.dirty = false; return f(); }
-  ui.drawer = false; ui.confirm = null;
-  if (OV[name]) { if (OV[name].open) OV[name].open(data); ui.overlay = name; return render(); }
+  if (ui.nachSpeichern && ui.page === ui.nachSpeichern.seite && !OV[name]) {
+    const f = ui.nachSpeichern.fn;
+    ui.nachSpeichern = null;
+    ui.dirty = false;
+    return f();
+  }
+  ui.drawer = false;
+  ui.confirm = null;
+  if (OV[name]) {
+    if (OV[name].open) OV[name].open(data);
+    ui.overlay = name;
+    return render();
+  }
   if (!P[name]) return;
   if (P[name].stand && !S.stand_id) name = 'staende';
   ui.overlay = null;
   const vorher = ui.page;
   ui.page = name;
-  if (vorher !== name) { ui.dirty = false; ui.dirtyPage = name; }
+  if (vorher !== name) {
+    ui.dirty = false;
+    ui.dirtyPage = name;
+  }
   const r = P[name].open ? P[name].open(data) : null;
   if (typeof r === 'string' && P[r] && r !== name) return go(r, data);
-  if (vorher !== name) { try { history.pushState({ page: name }, ''); } catch (e) {} }
+  if (vorher !== name) {
+    try {
+      history.pushState({ page: name }, '');
+    } catch (e) {}
+  }
   render();
-  const pb = app.querySelector('#pb'); if (pb && vorher !== name) pb.scrollTop = 0;
+  const pb = app.querySelector('#pb');
+  if (pb && vorher !== name) pb.scrollTop = 0;
 }
 function home() {
-  if (ui.nachSpeichern && ui.page === ui.nachSpeichern.seite) { const f = ui.nachSpeichern.fn; ui.nachSpeichern = null; ui.dirty = false; return f(); }
-  ui.drawer = false; ui.overlay = null; ui.confirm = null; ui.dirty = false;
-  if (ui.page) { ui.page = null; try { history.pushState({ page: null }, ''); } catch (e) {} }
+  if (ui.nachSpeichern && ui.page === ui.nachSpeichern.seite) {
+    const f = ui.nachSpeichern.fn;
+    ui.nachSpeichern = null;
+    ui.dirty = false;
+    return f();
+  }
+  ui.drawer = false;
+  ui.overlay = null;
+  ui.confirm = null;
+  ui.dirty = false;
+  if (ui.page) {
+    ui.page = null;
+    try {
+      history.pushState({ page: null }, '');
+    } catch (e) {}
+  }
   render();
 }
 
 let toastTimer = null;
 function toast(msg) {
   ui.toast = msg;
-  const alt = app.querySelector('.toast'); if (alt) alt.remove();
+  const alt = app.querySelector('.toast');
+  if (alt) alt.remove();
   app.insertAdjacentHTML('beforeend', `<div class="toast anim" role="status">${msg}</div>`);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { ui.toast = null; const t = app.querySelector('.toast'); if (t) t.remove(); }, 2800);
+  toastTimer = setTimeout(() => {
+    ui.toast = null;
+    const t = app.querySelector('.toast');
+    if (t) t.remove();
+  }, 2800);
 }
 
 /* ---------- Seitenleiste ---------- */
@@ -621,28 +1107,71 @@ function eintrag(name, ic, text, badge) {
 }
 /* Seitenleiste: Bereich der eigenen Rolle oben und offen, Tieferes darunter zum Aufklappen */
 function gruppen() {
-  const l = leitet(), mitStand = !!S.stand_id, r = rang();
-  const verkauf = [mitStand && ['kasse', I.cart, 'Kasse'], ['bons', I.receipt, 'Meine Bons'], ['schichten', I.clock, 'Meine Schichten'], meineAufgaben().length && ['aufgaben', I.list, 'Meine Aufgaben', meineAufgaben().length]].filter(Boolean);
+  const l = leitet(),
+    mitStand = !!S.stand_id,
+    r = rang();
+  const verkauf = [
+    mitStand && ['kasse', I.cart, 'Kasse'],
+    ['bons', I.receipt, 'Meine Bons'],
+    ['schichten', I.clock, 'Meine Schichten'],
+    meineAufgaben().length && ['aufgaben', I.list, 'Meine Aufgaben', meineAufgaben().length],
+    meineProdukte().length && ['meineprodukte', I.tag, 'Meine Produkte']
+  ].filter(Boolean);
   const eigene = STAENDE().filter(x => leitet(x.stand_id) && x.stand_id !== S.stand_id);
   // Nicht für den gewählten Stand eingeteilt: Hinweis und die eigenen Stände zum Wechseln
-  const stl = l ? [['heute', I.clock, 'Heute am Stand'], ['plan', I.users, 'Personal'], ['standbons', I.receipt, 'Bons verwalten'], ['checkliste', I.list, 'Checkliste'], ['standedit', I.edit, 'Stand einrichten']]
-    : [['~nicht', '', S.stand_id ? 'Nicht eingeteilt für ' + standName() : 'Keinem Stand zugeordnet']].concat(eigene.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name]));
-  const mkt = [['struktur', I.pin, 'Märkte & Stände'], S.stand_id && ['uebersicht', I.chart, 'Umsatz heute'], ['personen', I.users, 'Personen & Rollen'], ['rueckmeldungen', I.chat, 'Rückmeldungen']].filter(Boolean);
-  if (r >= 4) mkt.push(['einstellungen', I.gear, 'Einstellungen']);
+  const stl = l
+    ? [
+        ['heute', I.clock, 'Heute am Stand'],
+        ['plan', I.users, 'Personal'],
+        ['standbons', I.receipt, 'Bons verwalten'],
+        ['checkliste', I.list, 'Checkliste'],
+        ['standedit', I.edit, 'Stand einrichten']
+      ]
+    : [['~nicht', '', S.stand_id ? 'Nicht eingeteilt für ' + standName() : 'Keinem Stand zugeordnet']].concat(
+        eigene.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name])
+      );
+  const mkt = [
+    ['struktur', I.pin, 'Märkte & Stände'],
+    ['auswertung', I.chart, 'Auswertung'],
+    ['personen', I.users, 'Personen & Rollen'],
+    ['kategorien', I.list, 'Kategorien'],
+    r >= 4 && ['rueckmeldungen', I.chat, 'Rückmeldungen'],
+    r >= 4 && ['einstellungen', I.gear, 'Einstellungen']
+  ].filter(Boolean);
   if (r <= 1) return [{ titel: 'Verkauf & Schichten', items: verkauf }];
-  if (r === 2) return [{ titel: 'Standleitung' + (l ? ' · ' + standName() : ''), items: stl }, { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }];
-  return [{ titel: r >= 4 ? 'Admin & Marktleitung' : 'Marktleitung', items: mkt }, { acc: 'standleitung', titel: 'Standleitung', ic: I.user, items: stl }, { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }];
+  if (r === 2)
+    return [
+      { titel: 'Standleitung' + (l ? ' · ' + standName() : ''), items: stl },
+      { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
+    ];
+  return [
+    { titel: r >= 4 ? 'Admin & Marktleitung' : 'Marktleitung', items: mkt },
+    { acc: 'standleitung', titel: 'Standleitung', ic: I.user, items: stl },
+    { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
+  ];
 }
 function eintragX(i) {
   if (i[0] === '~nicht') return `<div class="dnicht">${esc(i[2])}</div>`;
-  if (i[0].startsWith('~stand:')) return `<button class="ditem" data-stand="${esc(i[0].slice(7))}"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
+  if (i[0].startsWith('~stand:'))
+    return `<button class="ditem" data-stand="${esc(i[0].slice(7))}"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
   return eintrag(...i);
 }
-function accFuer(page) { if (!page) return null; const g = gruppen().find(x => x.acc && x.items.some(i => i[0] === page)); return g ? g.acc : null; }
+function accFuer(page) {
+  if (!page) return null;
+  const g = gruppen().find(x => x.acc && x.items.some(i => i[0] === page));
+  return g ? g.acc : null;
+}
 function standListeHtml() {
   const mehrere = GRUPPEN_L().length > 1 && rang() >= 4;
-  const standListe = MAERKTE().map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) })).filter(x => x.st.length);
-  return standListe.map(x => `<div class="dmarkt">${esc((mehrere && gruppeName(x.m.gruppe_id) ? gruppeName(x.m.gruppe_id) + ' · ' : '') + x.m.name)}</div>${x.st.map(s => `<button class="ditem${s.stand_id === S.stand_id ? ' aktiv' : ''}" data-stand="${esc(s.stand_id)}"><span class="ic">${leitet(s.stand_id) ? I.user : !needsCode(s.stand_id) ? I.check : ''}</span><span>${esc(s.name)}</span><small class="dzeit">${esc(naechsteZeit(s))}</small></button>`).join('')}`).join('');
+  const standListe = MAERKTE()
+    .map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) }))
+    .filter(x => x.st.length);
+  return standListe
+    .map(
+      x =>
+        `<div class="dmarkt">${esc((mehrere && gruppeName(x.m.gruppe_id) ? gruppeName(x.m.gruppe_id) + ' · ' : '') + x.m.name)}</div>${x.st.map(s => `<button class="ditem${s.stand_id === S.stand_id ? ' aktiv' : ''}" data-stand="${esc(s.stand_id)}"><span class="ic">${leitet(s.stand_id) ? I.user : !needsCode(s.stand_id) ? I.check : ''}</span><span>${esc(s.name)}</span><small class="dzeit">${esc(naechsteZeit(s))}</small></button>`).join('')}`
+    )
+    .join('');
 }
 function drawerInhalt() {
   const st = stand();
@@ -652,10 +1181,18 @@ function drawerInhalt() {
         <button class="dacchead stand" data-acc="stand"><span class="ic">${I.pin}</span><span><small>Stand</small>${esc(st ? st.name : 'wählen')}</span>${I.down}</button>
         ${ui.acc === 'stand' ? `<div class="daccbody">${standListeHtml()}</div>` : ''}
       </div>
-      ${gruppen().map(g => g.acc
-        ? (g.items.length ? `<div class="dacc${ui.acc === g.acc ? ' offen' : ''}"><button class="dacchead" data-acc="${g.acc}"><span class="ic">${g.ic}</span><span>${esc(g.titel)}</span>${I.down}</button>
-            ${ui.acc === g.acc ? `<div class="daccbody">${g.items.map(eintragX).join('')}</div>` : ''}</div>` : '')
-        : (g.items.length ? `<h4>${esc(g.titel)}</h4><div class="dsec">${g.items.map(eintragX).join('')}</div>` : '')).join('')}
+      ${gruppen()
+        .map(g =>
+          g.acc
+            ? g.items.length
+              ? `<div class="dacc${ui.acc === g.acc ? ' offen' : ''}"><button class="dacchead" data-acc="${g.acc}"><span class="ic">${g.ic}</span><span>${esc(g.titel)}</span>${I.down}</button>
+            ${ui.acc === g.acc ? `<div class="daccbody">${g.items.map(eintragX).join('')}</div>` : ''}</div>`
+              : ''
+            : g.items.length
+              ? `<h4>${esc(g.titel)}</h4><div class="dsec">${g.items.map(eintragX).join('')}</div>`
+              : ''
+        )
+        .join('')}
     <div class="dfoot">
       ${eintrag('feedback', I.chat, 'Rückmeldung')}${eintrag('anzeige', I.eye, 'Anzeige')}
       <button class="ditem" data-logout><span class="ic">${I.out}</span><span>Abmelden</span></button>
@@ -665,12 +1202,15 @@ function drawerInhalt() {
 }
 function drawerHtml(gedockt) {
   if (gedockt) return `<nav class="drawer docked" data-dnav aria-label="Menü">${drawerInhalt()}</nav>`;
-  const anim = !ui.drawerShown; ui.drawerShown = true;
+  const anim = !ui.drawerShown;
+  ui.drawerShown = true;
   return `<div class="dscrim${anim ? ' anim' : ''}" data-dscrim><nav class="drawer" data-dnav aria-label="Menü">${drawerInhalt()}</nav></div>`;
 }
 function drawerNeu() {
-  const nav = app.querySelector('[data-dnav]'); if (!nav) return;
-  const scr = app.querySelector('[data-dscrim]'); if (scr) scr.classList.remove('anim');
+  const nav = app.querySelector('[data-dnav]');
+  if (!nav) return;
+  const scr = app.querySelector('[data-dscrim]');
+  if (scr) scr.classList.remove('anim');
   const sc = nav.querySelector('.dbody').scrollTop;
   nav.innerHTML = drawerInhalt();
   nav.querySelector('.dbody').scrollTop = sc;
@@ -679,56 +1219,139 @@ function drawerNeu() {
 function bindDrawer(gedockt) {
   const nav = app.querySelector('[data-dnav]');
   const sc = app.querySelector('[data-dscrim]');
-  if (sc && !sc.dataset.bound) { sc.dataset.bound = '1'; sc.addEventListener('click', e => { if (e.target === sc) { ui.drawer = false; drawerUmschalten(); } }); }
-  nav.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', () => { ui.acc = ui.acc === b.dataset.acc ? null : b.dataset.acc; drawerNeu(); }));
-  nav.querySelectorAll('[data-dgo]').forEach(b => b.addEventListener('click', () => verlassen(() => b.dataset.dgo === 'kasse' ? home() : go(b.dataset.dgo))));
+  if (sc && !sc.dataset.bound) {
+    sc.dataset.bound = '1';
+    sc.addEventListener('click', e => {
+      if (e.target === sc) {
+        ui.drawer = false;
+        drawerUmschalten();
+      }
+    });
+  }
+  nav.querySelectorAll('[data-acc]').forEach(b =>
+    b.addEventListener('click', () => {
+      ui.acc = ui.acc === b.dataset.acc ? null : b.dataset.acc;
+      drawerNeu();
+    })
+  );
+  nav
+    .querySelectorAll('[data-dgo]')
+    .forEach(b => b.addEventListener('click', () => verlassen(() => (b.dataset.dgo === 'kasse' ? home() : go(b.dataset.dgo)))));
   nav.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => verlassen(() => standWaehlen(b.dataset.stand))));
-  nav.querySelector('[data-logout]').addEventListener('click', () => verlassen(() => { if (S.queue.length && !confirmLogout()) return; logout(); }));
+  nav.querySelector('[data-logout]').addEventListener('click', () =>
+    verlassen(() => {
+      if (S.queue.length && !confirmLogout()) return;
+      logout();
+    })
+  );
   if (DEMO) bindDemo(nav);
 }
-function confirmLogout() { return window.confirm(S.queue.length + ' Einträge sind noch nicht übertragen. Sie werden weiter übertragen. Abmelden?'); }
+function confirmLogout() {
+  return window.confirm(S.queue.length + ' Einträge sind noch nicht übertragen. Sie werden weiter übertragen. Abmelden?');
+}
 function standWaehlen(id) {
-  if (S.stand_id !== id) { S.cart = {}; ui.kat = 'Alle'; ui.q = ''; ui.rueckgeld = null; }
-  S.stand_id = id; ui.drawer = false; ui.acc = null; ui.page = null; ui.overlay = null;
-  render(); loadImages();
+  if (S.stand_id !== id) {
+    S.cart = {};
+    ui.kat = 'Alle';
+    ui.q = '';
+    ui.rueckgeld = null;
+  }
+  S.stand_id = id;
+  ui.drawer = false;
+  ui.acc = null;
+  ui.page = null;
+  ui.overlay = null;
+  render();
+  loadImages();
 }
 function demoHtml() {
   const rollen = Object.keys(ROLLEN).filter(r => !UEBUNG || ROLLEN[r] <= uebungDaten().rang);
-  if (UEBUNG) return rollen.length > 1 ? `<div class="demo"><div class="row">Rolle<div class="seg">${rollen.map(r => `<button data-role="${r}" aria-pressed="${role() === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div></div></div>` : '';
+  if (UEBUNG)
+    return rollen.length > 1
+      ? `<div class="demo"><div class="row">Rolle<div class="seg">${rollen.map(r => `<button data-role="${r}" aria-pressed="${role() === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div></div></div>`
+      : '';
   return `<div class="demo"><div class="row">Rolle<div class="seg">${rollen.map(r => `<button data-role="${r}" aria-pressed="${role() === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div></div>
     <div class="row">Netz<div class="seg"><button data-net="1" aria-pressed="${window.DEMO_NETZ !== false}">Online</button><button data-net="0" aria-pressed="${window.DEMO_NETZ === false}">Offline</button></div></div>
     <button class="btn ghost sm" data-dreset>Demo zurücksetzen</button></div>`;
 }
 function bindDemo(root) {
-  root.querySelectorAll('[data-role]').forEach(b => b.addEventListener('click', async () => { if (UEBUNG && ROLLEN[b.dataset.role] > uebungDaten().rang) return; window.DEMO_SERVER.setRolle(S.user.benutzer_id, b.dataset.role); await sync(); render(); }));
-  root.querySelectorAll('[data-net]').forEach(b => b.addEventListener('click', () => { window.DEMO_NETZ = b.dataset.net === '1'; if (window.DEMO_NETZ) net.ok = null; render(); sync(); }));
-  const r = root.querySelector('[data-dreset]'); if (r) r.addEventListener('click', () => { window.DEMO_SERVER.reset(); localStorage.removeItem(KEY_STATE); lsSet(KEY_DATA, null); location.reload(); });
+  root.querySelectorAll('[data-role]').forEach(b =>
+    b.addEventListener('click', async () => {
+      if (UEBUNG && ROLLEN[b.dataset.role] > uebungDaten().rang) return;
+      window.DEMO_SERVER.setRolle(S.user.benutzer_id, b.dataset.role);
+      await sync();
+      render();
+    })
+  );
+  root.querySelectorAll('[data-net]').forEach(b =>
+    b.addEventListener('click', () => {
+      window.DEMO_NETZ = b.dataset.net === '1';
+      if (window.DEMO_NETZ) net.ok = null;
+      render();
+      sync();
+    })
+  );
+  const r = root.querySelector('[data-dreset]');
+  if (r)
+    r.addEventListener('click', () => {
+      window.DEMO_SERVER.reset();
+      localStorage.removeItem(KEY_STATE);
+      lsSet(KEY_DATA, null);
+      location.reload();
+    });
 }
 
 /* ---------- Übungsmodus: echte Produkte, Übungsmarkt, alles nur auf diesem Gerät ---------- */
-function uebungDaten() { try { return JSON.parse(sessionStorage.getItem('wmk-uebung')) || {}; } catch (e) { return {}; } }
+function uebungDaten() {
+  try {
+    return JSON.parse(sessionStorage.getItem('wmk-uebung')) || {};
+  } catch (e) {
+    return {};
+  }
+}
 function uebungStarten() {
   if (!D || !S.user) return;
   const daten = { name: S.user.name, rang: rang(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
-  try { sessionStorage.setItem('wmk-uebung', JSON.stringify(daten)); } catch (e) { return toast('Übung nicht möglich'); }
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+  try {
+    sessionStorage.setItem('wmk-uebung', JSON.stringify(daten));
+  } catch (e) {
+    return toast('Übung nicht möglich');
+  }
+  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
+    try {
+      localStorage.removeItem(k);
+    } catch (e) {}
+  });
   location.href = location.pathname + '?uebung=1';
 }
 function uebungBeenden(neu) {
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
+    try {
+      localStorage.removeItem(k);
+    } catch (e) {}
+  });
   if (neu) return location.reload();
-  try { sessionStorage.removeItem('wmk-uebung'); } catch (e) {}
+  try {
+    sessionStorage.removeItem('wmk-uebung');
+  } catch (e) {}
   location.href = location.pathname;
 }
-function uebungBand() { return UEBUNG ? `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>` : ''; }
+function uebungBand() {
+  return UEBUNG
+    ? `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`
+    : '';
+}
 function bindUebungBand(root) {
-  const n = root.querySelector('[data-ueneu]'); if (n) n.addEventListener('click', () => uebungBeenden(true));
-  const e = root.querySelector('[data-uende]'); if (e) e.addEventListener('click', () => uebungBeenden(false));
+  const n = root.querySelector('[data-ueneu]');
+  if (n) n.addEventListener('click', () => uebungBeenden(true));
+  const e = root.querySelector('[data-uende]');
+  if (e) e.addEventListener('click', () => uebungBeenden(false));
 }
 
 /* ---------- Rundgang: Schritt für Schritt durch die Oberfläche ---------- */
 function tourSchritte() {
-  const r = rang(), l = leitet();
+  const r = rang(),
+    l = leitet();
   const s = [
     ['.where', l ? 'Dein Stand. Antippen: „Heute am Stand“ mit allem, was gerade wichtig ist.' : 'Dein Stand. Antippen: deine Schichten.'],
     ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
@@ -738,52 +1361,98 @@ function tourSchritte() {
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
     ['.bellbtn', r >= 2 ? 'Glocke: Freigaben, Anfragen und Nachrichten.' : 'Glocke: Nachrichten an dich.'],
-    ['[data-burger], .drawer.docked', 'Menü: Schichten, Bons, Rückmeldung, Anzeige' + (r >= 2 ? ', Personal und Bons verwalten' : '') + (r >= 3 ? ', Märkte & Stände' : '') + (r >= 4 ? ', Einstellungen' : '') + '.']
+    [
+      '[data-burger], .drawer.docked',
+      'Menü: Schichten, Bons, Rückmeldung, Anzeige' +
+        (r >= 2 ? ', Personal und Bons verwalten' : '') +
+        (r >= 3 ? ', Märkte & Stände' : '') +
+        (r >= 4 ? ', Einstellungen' : '') +
+        '.'
+    ]
   ];
   if (r >= 3) s.splice(4, 0, ['[data-service]', 'Service: Produkte bearbeiten und neue anlegen. Kassieren ist dabei aus.']);
   return s;
 }
-function tourStarten() { ui.drawer = false; ui.overlay = null; if (ui.page) { ui.page = null; try { history.pushState({ page: null }, ''); } catch (e) {} } ui.tour = { i: 0 }; S.rundgang = true; save(); render(); }
+function tourStarten() {
+  ui.drawer = false;
+  ui.overlay = null;
+  if (ui.page) {
+    ui.page = null;
+    try {
+      history.pushState({ page: null }, '');
+    } catch (e) {}
+  }
+  ui.tour = { i: 0 };
+  S.rundgang = true;
+  save();
+  render();
+}
 function tourZeichnen() {
-  const alt = app.querySelector('[data-tour]'); if (alt) alt.remove();
-  const t = ui.tour; if (!t) return;
+  const alt = app.querySelector('[data-tour]');
+  if (alt) alt.remove();
+  const t = ui.tour;
+  if (!t) return;
   const schritte = tourSchritte();
   let ziel = null;
   while (t.i < schritte.length && !(ziel = [...app.querySelectorAll(schritte[t.i][0])].find(e => e.getBoundingClientRect().width))) t.i++;
   const ende = t.i >= schritte.length;
-  const a = app.getBoundingClientRect(), r = ziel ? ziel.getBoundingClientRect() : null;
-  const loch = r ? `<div class="tourloch" style="left:${r.left - a.left - 6}px;top:${r.top - a.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>` : '<div class="tourloch voll"></div>';
-  const unten = r && (r.top - a.top) < a.height / 2;
+  const a = app.getBoundingClientRect(),
+    r = ziel ? ziel.getBoundingClientRect() : null;
+  const loch = r
+    ? `<div class="tourloch" style="left:${r.left - a.left - 6}px;top:${r.top - a.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>`
+    : '<div class="tourloch voll"></div>';
+  const unten = r && r.top - a.top < a.height / 2;
   const pos = r ? (unten ? `top:${Math.min(r.bottom - a.top + 16, a.height - 200)}px` : `bottom:${a.bottom - r.top + 16}px`) : 'top:30%';
-  app.insertAdjacentHTML('beforeend', `<div class="tour" data-tour>${loch}<div class="tourbox" style="${pos}">
+  app.insertAdjacentHTML(
+    'beforeend',
+    `<div class="tour" data-tour>${loch}<div class="tourbox" style="${pos}">
     ${ende ? `<b>Fertig</b><p>${UEBUNG ? 'Probier alles aus, es wird nichts gespeichert.' : 'Ausprobieren ohne Risiko: im Übungsmodus.'}</p>` : `<small>${t.i + 1} / ${schritte.length}</small><p>${esc(schritte[t.i][1])}</p>`}
-    <div class="acts">${ende ? `<button class="btn ghost sm" data-tz="ende">Schließen</button>${!UEBUNG ? '<button class="btn sm" style="margin-left:auto" data-tz="ueben">Jetzt üben</button>' : ''}`
-      : `<button class="btn ghost sm" data-tz="ende">Überspringen</button><button class="btn sm" style="margin-left:auto" data-tz="weiter">Weiter</button>`}</div></div></div>`);
+    <div class="acts">${
+      ende
+        ? `<button class="btn ghost sm" data-tz="ende">Schließen</button>${!UEBUNG ? '<button class="btn sm" style="margin-left:auto" data-tz="ueben">Jetzt üben</button>' : ''}`
+        : `<button class="btn ghost sm" data-tz="ende">Überspringen</button><button class="btn sm" style="margin-left:auto" data-tz="weiter">Weiter</button>`
+    }</div></div></div>`
+  );
   const el = app.querySelector('[data-tour]');
-  el.querySelectorAll('[data-tz]').forEach(b => b.addEventListener('click', () => {
-    const k = b.dataset.tz;
-    if (k === 'weiter') { t.i++; return tourZeichnen(); }
-    ui.tour = null; el.remove();
-    if (k === 'ueben') uebungStarten();
-  }));
+  el.querySelectorAll('[data-tz]').forEach(b =>
+    b.addEventListener('click', () => {
+      const k = b.dataset.tz;
+      if (k === 'weiter') {
+        t.i++;
+        return tourZeichnen();
+      }
+      ui.tour = null;
+      el.remove();
+      if (k === 'ueben') uebungStarten();
+    })
+  );
 }
 
 /* ---------- Fenster über der Kasse ---------- */
 function renderSheet() {
   if (!ui.overlay || !OV[ui.overlay]) return;
   const o = OV[ui.overlay];
-  const html = o.screen ? `<div class="screen" data-ov>${o.body()}</div>`
+  const html = o.screen
+    ? `<div class="screen" data-ov>${o.body()}</div>`
     : `<div class="scrim" data-scrim><section class="sheet${ui.animDone !== ui.overlay ? ' anim' : ''}" role="dialog" aria-modal="true" aria-label="${esc(o.titel())}">
       <header><h2>${esc(o.titel())}</h2><button class="close" data-close aria-label="Schließen">×</button></header>
-      <div class="body">${o.body()}</div>${o.footer ? (f => f ? `<footer>${f}</footer>` : '')(o.footer()) : ''}</section></div>`;
+      <div class="body">${o.body()}</div>${o.footer ? (f => (f ? `<footer>${f}</footer>` : ''))(o.footer()) : ''}</section></div>`;
   app.insertAdjacentHTML('beforeend', html);
   ui.animDone = ui.overlay;
   const root = app.querySelector('[data-scrim], [data-ov]');
   root.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeOverlay));
-  if (root.matches('[data-scrim]')) root.addEventListener('click', e => { if (e.target === root) closeOverlay(); });
+  if (root.matches('[data-scrim]'))
+    root.addEventListener('click', e => {
+      if (e.target === root) closeOverlay();
+    });
   if (o.bind) o.bind(root);
 }
-function closeOverlay() { const o = OV[ui.overlay]; ui.overlay = (o && o.zurueck && o.zurueck()) || null; ui.confirm = null; render(); }
+function closeOverlay() {
+  const o = OV[ui.overlay];
+  ui.overlay = (o && o.zurueck && o.zurueck()) || null;
+  ui.confirm = null;
+  render();
+}
 
 /* ---------- Anmeldung, Registrierung ---------- */
 function einladungToken() {
@@ -810,38 +1479,59 @@ function renderStart(err) {
 async function login(name, pin) {
   if (name.length < 2) return renderStart('Bitte Namen eingeben.');
   if (!/^\d{4,6}$/.test(pin)) return renderStart('PIN: 4–6 Ziffern.');
-  ui.busy = true; renderStart();
+  ui.busy = true;
+  renderStart();
   document.getElementById('r-name').value = name;
   let r;
-  try { r = await api({ aktion: 'anmelden', name, pin }, true); }
-  catch (e) { ui.busy = false; return renderStart('Kein Netz.'); }
+  try {
+    r = await api({ aktion: 'anmelden', name, pin }, true);
+  } catch (e) {
+    ui.busy = false;
+    return renderStart('Kein Netz.');
+  }
   ui.busy = false;
   if (!r.ok) return renderStart(r.fehler);
-  if (!r.benutzer.status) return renderStart('Schnittstelle ist noch Version 1.x');
   angemeldet(r.benutzer);
 }
 function angemeldet(b) {
   ui.loginMsg = null;
   S = Object.assign(defaultState(), keepDevice());
   S.user = { benutzer_id: b.benutzer_id, name: b.name, rolle: b.rolle, status: b.status };
-  D = null; lsSet(KEY_DATA, null);
+  D = null;
+  lsSet(KEY_DATA, null);
   Object.assign(ui, { page: null, drawer: false, acc: null, overlay: null });
   if (einladungToken()) history.replaceState(null, '', location.pathname);
-  save(); render(); sync();
+  save();
+  render();
+  sync();
 }
-function logout() { S = Object.assign(defaultState(), keepDevice()); D = null; lsSet(KEY_DATA, null); Object.assign(ui, { page: null, drawer: false, acc: null, overlay: null }); render(); }
+function logout() {
+  S = Object.assign(defaultState(), keepDevice());
+  D = null;
+  lsSet(KEY_DATA, null);
+  Object.assign(ui, { page: null, drawer: false, acc: null, overlay: null });
+  render();
+}
 
 async function renderRegistrierung(token, err) {
   if (!renderRegistrierung.info || renderRegistrierung.info.token !== token) {
-    app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}${ladeHtml}</div></div>`;
+    app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}${spinHtml}</div></div>`;
     let r;
-    try { r = await api({ aktion: 'einladung_info', token }); } catch (e) { r = { ok: false, fehler: 'Kein Netz.' }; }
+    try {
+      r = await api({ aktion: 'einladung_info', token });
+    } catch (e) {
+      r = { ok: false, fehler: 'Kein Netz.' };
+    }
     renderRegistrierung.info = { token, r };
   }
   const r = renderRegistrierung.info.r;
   if (!r.ok) {
     app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}<p class="err">${esc(r.fehler)}</p><button class="btn ghost wide" id="zl">Zur Anmeldung</button></div></div>`;
-    document.getElementById('zl').addEventListener('click', () => { history.replaceState(null, '', location.pathname); renderRegistrierung.info = null; render(); });
+    document.getElementById('zl').addEventListener('click', () => {
+      history.replaceState(null, '', location.pathname);
+      renderRegistrierung.info = null;
+      render();
+    });
     return;
   }
   app.innerHTML = `<div class="screen"><form class="start login" id="rf" novalidate>
@@ -855,12 +1545,18 @@ async function renderRegistrierung(token, err) {
   document.getElementById('rf').addEventListener('submit', async e => {
     e.preventDefault();
     if (ui.busy) return;
-    const p1 = document.getElementById('p1').value.trim(), p2 = document.getElementById('p2').value.trim();
+    const p1 = document.getElementById('p1').value.trim(),
+      p2 = document.getElementById('p2').value.trim();
     if (!/^\d{4,6}$/.test(p1)) return renderRegistrierung(token, 'PIN: 4–6 Ziffern.');
     if (p1 !== p2) return renderRegistrierung(token, 'PINs stimmen nicht überein.');
-    ui.busy = true; renderRegistrierung(token);
+    ui.busy = true;
+    renderRegistrierung(token);
     let res;
-    try { res = await api({ aktion: 'registrieren', token, pin: p1 }, true); } catch (x) { res = { ok: false, fehler: 'Kein Netz.' }; }
+    try {
+      res = await api({ aktion: 'registrieren', token, pin: p1 }, true);
+    } catch (x) {
+      res = { ok: false, fehler: 'Kein Netz.' };
+    }
     ui.busy = false;
     if (!res.ok) return renderRegistrierung(token, res.fehler);
     renderRegistrierung.info = null;
@@ -881,9 +1577,10 @@ function renderInfo(text) {
 }
 function renderErsteDaten() {
   app.innerHTML = `<div class="screen"><div class="start">${loginKopf()}
-    ${net.syncing || (!S.letzterFehler && !S.letzterAbgleich) ? ladeHtml : `<p class="err">${esc(S.letzterFehler || 'Keine Daten')}</p><button class="btn wide" id="rt">Erneut</button>`}
+    ${net.syncing || (!S.letzterFehler && !S.letzterAbgleich) ? spinHtml : `<p class="err">${esc(S.letzterFehler || 'Keine Daten')}</p><button class="btn wide" id="rt">Erneut</button>`}
     <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
-  const rt = document.getElementById('rt'); if (rt) rt.addEventListener('click', () => sync());
+  const rt = document.getElementById('rt');
+  if (rt) rt.addEventListener('click', () => sync());
   document.getElementById('lo').addEventListener('click', logout);
 }
 
@@ -891,29 +1588,61 @@ function renderErsteDaten() {
 function renderGruppeWaehlen() {
   app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
     <h2 style="margin:0">${GRUPPE} wählen</h2>
-    <div class="gwahl">${GRUPPEN_L().map(g => `<button class="btn ghost wide" data-gw="${esc(g.gruppe_id)}">${esc(g.name)}</button>`).join('')}</div>
+    <div class="gwahl">${GRUPPEN_L()
+      .map(g => `<button class="btn ghost wide" data-gw="${esc(g.gruppe_id)}">${esc(g.name)}</button>`)
+      .join('')}</div>
     <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
-  app.querySelectorAll('[data-gw]').forEach(b => b.addEventListener('click', () => tue(b, async () => {
-    const r = await call({ aktion: 'gruppe_waehlen', gruppe_id: b.dataset.gw }, true);
-    if (r.ok) { S.user.gruppe_id = r.benutzer.gruppe_id; D.v = ''; await sync(); render(); }
-  })));
+  app.querySelectorAll('[data-gw]').forEach(b =>
+    b.addEventListener('click', () =>
+      tue(b, async () => {
+        const r = await call({ aktion: 'gruppe_waehlen', gruppe_id: b.dataset.gw }, true);
+        if (r.ok) {
+          S.user.gruppe_id = r.benutzer.gruppe_id;
+          D.v = '';
+          await sync();
+          render();
+        }
+      })
+    )
+  );
   document.getElementById('lo').addEventListener('click', logout);
 }
 
 /* ---------- Auf den Startbildschirm (sonst löscht Safari nach 7 Tagen die Daten) ---------- */
 let installEvent = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installEvent = e;
+});
 const istIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installiert = () => window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 const installMoeglich = () => !DEMO && !installiert() && (istIOS() || !!installEvent);
-function installHinweis() { if (S.installGezeigt || !installMoeglich() || ui.overlay || ui.page) return; S.installGezeigt = true; save(); go('install'); }
+function installHinweis() {
+  if (S.installGezeigt || !installMoeglich() || ui.overlay || ui.page) return;
+  S.installGezeigt = true;
+  save();
+  go('install');
+}
 OV.install = {
   titel: () => 'Auf den Startbildschirm',
-  body: () => istIOS() && !installEvent
-    ? `<div class="install"><img src="icon-192.png" alt=""><ol><li>Unten auf <b>Teilen</b> ${I.send}</li><li><b>Zum Home-Bildschirm</b></li></ol></div>`
-    : `<div class="install"><img src="icon-192.png" alt=""><p style="margin:0">Kasse als App installieren</p></div>`,
-  footer: () => `<button class="btn ghost" data-close>Später</button>${installEvent ? '<button class="btn" style="flex:1" data-x="inst">Installieren</button>' : ''}`,
-  bind: root => { const b = root.querySelector('[data-x="inst"]'); if (b) b.addEventListener('click', async () => { try { installEvent.prompt(); await installEvent.userChoice; } catch (e) {} installEvent = null; closeOverlay(); }); }
+  body: () =>
+    istIOS() && !installEvent
+      ? `<div class="install"><img src="icon-192.png" alt=""><ol><li>Unten auf <b>Teilen</b> ${I.send}</li><li><b>Zum Home-Bildschirm</b></li></ol></div>`
+      : `<div class="install"><img src="icon-192.png" alt=""><p style="margin:0">Kasse als App installieren</p></div>`,
+  footer: () =>
+    `<button class="btn ghost" data-close>Später</button>${installEvent ? '<button class="btn" style="flex:1" data-x="inst">Installieren</button>' : ''}`,
+  bind: root => {
+    const b = root.querySelector('[data-x="inst"]');
+    if (b)
+      b.addEventListener('click', async () => {
+        try {
+          installEvent.prompt();
+          await installEvent.userChoice;
+        } catch (e) {}
+        installEvent = null;
+        closeOverlay();
+      });
+  }
 };
 
 /* ---------- Stand wählen (Startseite ohne Stand) ---------- */
@@ -925,46 +1654,92 @@ function naechsteZeit(st) {
 P.staende = {
   titel: 'Stand wählen',
   body: () => {
-    const gruppen = MAERKTE().map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) })).filter(g => g.st.length);
+    const gruppen = MAERKTE()
+      .map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) }))
+      .filter(g => g.st.length);
     if (!gruppen.length) return listeLeer('Kein Stand');
-    return gruppen.map(g => `<div class="mgroup"><h3>${esc(g.m.name)}</h3>${g.st.map(s => `<button class="mbtn" data-stand="${esc(s.stand_id)}" aria-current="${s.stand_id === S.stand_id}">
+    return gruppen
+      .map(
+        g =>
+          `<div class="mgroup"><h3>${esc(g.m.name)}</h3>${g.st
+            .map(
+              s => `<button class="mbtn" data-stand="${esc(s.stand_id)}" aria-current="${s.stand_id === S.stand_id}">
         <b>${esc(s.name)}</b><span class="muted">${esc(naechsteZeit(s))}</span>
         ${leitet(s.stand_id) ? '<span class="pill s" style="align-self:flex-start">Leitung</span>' : !needsCode(s.stand_id) ? '<span class="pill ok" style="align-self:flex-start">freigeschaltet</span>' : ''}
-      </button>`).join('')}</div>`).join('');
+      </button>`
+            )
+            .join('')}</div>`
+      )
+      .join('');
   },
   bind: root => root.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => standWaehlen(b.dataset.stand)))
 };
 
 /* ---------- Code ---------- */
 function codeAnsicht() {
-  const err = ui.msg; ui.msg = null;
-  const meine = (D.schichten || []).filter(s => s.benutzer_id === S.user.benutzer_id && s.stand_id === S.stand_id && s.datum >= today() && s.status === 'geplant');
+  const err = ui.msg;
+  ui.msg = null;
+  const meine = (D.schichten || []).filter(
+    s => s.benutzer_id === S.user.benutzer_id && s.stand_id === S.stand_id && s.datum >= today() && s.status === 'geplant'
+  );
   const html = `<section class="page"><div class="pbody"><form class="start" id="codeform" novalidate>
     <h1>${esc(standName(S.stand_id))}</h1>
     <div class="field"><label for="c-in">Code der Standleitung</label>
       <input id="c-in" class="codein num" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"></div>
     ${err || ui.codeErr ? `<p class="err">${esc(err || ui.codeErr)}</p>` : ''}
     <button class="btn wide" type="submit">Freischalten</button>
-    ${meine.length ? `<p class="muted center">Deine Schicht: ${meine.slice(0, 2).map(s => (s.datum === today() ? 'heute' : fmtDate(s.datum)) + ' ' + s.von + '–' + s.bis).join(', ')}</p>` : ''}
+    ${
+      meine.length
+        ? `<p class="muted center">Deine Schicht: ${meine
+            .slice(0, 2)
+            .map(s => (s.datum === today() ? 'heute' : fmtDate(s.datum)) + ' ' + s.von + '–' + s.bis)
+            .join(', ')}</p>`
+        : ''
+    }
+    ${gesperrt(S.stand_id) ? '' : '<button class="btn ghost wide" type="button" data-aushelfen>Aushelfen</button>'}
     <button class="btn ghost wide" type="button" data-go="anfrage">Zugang anfragen</button>
     <button class="btn ghost wide" type="button" data-go="schichten">Meine Schichten</button>
   </form></div></section>`;
-  return [html, root => {
-    const inp = root.querySelector('#c-in');
-    if (!ui.drawer && !ui.overlay) inp.focus();
-    root.querySelector('#codeform').addEventListener('submit', e => { e.preventDefault(); tue(e.submitter || root.querySelector('#codeform [type=submit]'), () => redeem(inp.value.replace(/\D/g, ''))); });
-    root.querySelector('[data-go="schichten"]').addEventListener('click', () => go('schichten'));
-    root.querySelector('[data-go="anfrage"]').addEventListener('click', () => go('schichten', { anfrage: true }));
-  }];
+  return [
+    html,
+    root => {
+      const inp = root.querySelector('#c-in');
+      if (!ui.drawer && !ui.overlay) inp.focus();
+      root.querySelector('#codeform').addEventListener('submit', e => {
+        e.preventDefault();
+        tue(e.submitter || root.querySelector('#codeform [type=submit]'), () => redeem(inp.value.replace(/\D/g, '')));
+      });
+      root.querySelector('[data-go="schichten"]').addEventListener('click', () => go('schichten'));
+      root.querySelector('[data-go="anfrage"]').addEventListener('click', () => go('schichten', { anfrage: true }));
+      const ah = root.querySelector('[data-aushelfen]');
+      if (ah)
+        ah.addEventListener('click', () => {
+          S.aushilfe = { [S.stand_id]: today() };
+          save();
+          render();
+        });
+    }
+  ];
 }
 async function redeem(code) {
   ui.codeErr = null;
-  if (code.length !== 6) { ui.codeErr = '6 Ziffern.'; return render(); }
+  if (code.length !== 6) {
+    ui.codeErr = '6 Ziffern.';
+    return render();
+  }
   let r;
-  try { r = await api({ aktion: 'code_einloesen', code, stand_id: S.stand_id }, true); } catch (e) { r = { ok: false, fehler: 'Kein Netz.' }; }
-  if (!r.ok) { ui.codeErr = r.fehler; return render(); }
+  try {
+    r = await api({ aktion: 'code_einloesen', code, stand_id: S.stand_id }, true);
+  } catch (e) {
+    r = { ok: false, fehler: 'Kein Netz.' };
+  }
+  if (!r.ok) {
+    ui.codeErr = r.fehler;
+    return render();
+  }
   S.zugang[S.stand_id] = r.datum || today();
-  render(); toast('Freigeschaltet');
+  render();
+  toast('Freigeschaltet');
   sync();
 }
 
@@ -977,8 +1752,10 @@ function zelleHtml(p, st) {
       <span class="pic" style="background:${esc(kat(p.kategorie).farbe || '#5E6A61')}">${src ? `<img src="${src}" alt="">` : esc(initials(p.name))}${p.aktiv === false ? '<span class="tag">deaktiviert</span>' : ''}</span>
       <span class="tx"><span class="nm">${esc(p.name)}</span><span class="pr num">${eur(p.preis)}</span></span></button></div>`;
   }
-  const n = S.cart[p.produkt_id] || 0, pr = preis(p, st);
-  const av = availOf(st.stand_id, p.produkt_id), out = av !== 'verfuegbar';
+  const n = S.cart[p.produkt_id] || 0,
+    pr = preis(p, st);
+  const av = availOf(st.stand_id, p.produkt_id),
+    out = av !== 'verfuegbar';
   const src = p.bild ? imgUrl('bilder', p.bild) : '';
   return `<div class="cell" data-cell="${esc(p.produkt_id)}"><button class="tile${n ? ' in' : ''}${out ? ' out' : ''}" data-p="${esc(p.produkt_id)}" aria-label="${esc(p.name)}, ${eur(pr)}${n ? ', ' + n + ' im Warenkorb' : ''}${out ? ', ausverkauft' : ''}">
       <span class="pic" style="background:${esc(kat(p.kategorie).farbe || '#5E6A61')}">${src ? `<img src="${src}" alt="">` : esc(initials(p.name))}${out ? `<span class="tag">${av === 'nicht_da' ? 'ausgeblendet' : 'ausverkauft'}</span>` : ''}</span>
@@ -987,26 +1764,63 @@ function zelleHtml(p, st) {
     </button><button class="info" data-info="${esc(p.produkt_id)}" aria-label="Infos zu ${esc(p.name)}">i</button>${n ? `<button class="tiledel" data-tdel="${esc(p.produkt_id)}" aria-label="${esc(p.name)} entfernen">${I.trash}</button>` : ''}</div>`;
 }
 function bindZelle(c) {
-  const t = c.querySelector('.tile'), pid = t.dataset.p;
-  if (ui.service) { t.addEventListener('click', () => openProdukt(pid, null)); return; }
-  let timer = null, long = false;
-  t.addEventListener('pointerdown', () => { long = false; timer = setTimeout(() => { if (mehrfingerAktiv()) return; long = true; change(pid, -1); }, 480); });
+  const t = c.querySelector('.tile'),
+    pid = t.dataset.p;
+  if (ui.service) {
+    t.addEventListener('click', () => openProdukt(pid, null));
+    return;
+  }
+  let timer = null,
+    long = false;
+  t.addEventListener('pointerdown', () => {
+    long = false;
+    timer = setTimeout(() => {
+      if (mehrfingerAktiv()) return;
+      long = true;
+      change(pid, -1);
+    }, 480);
+  });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => t.addEventListener(ev, () => clearTimeout(timer)));
   t.addEventListener('contextmenu', e => e.preventDefault());
-  t.addEventListener('click', () => { if (long) { long = false; return; } if (mehrfingerAktiv()) return; change(pid, +1); });
+  t.addEventListener('click', () => {
+    if (long) {
+      long = false;
+      return;
+    }
+    if (mehrfingerAktiv()) return;
+    change(pid, +1);
+  });
   c.querySelector('[data-info]').addEventListener('click', () => go('info', pid));
-  const d = c.querySelector('[data-tdel]'); if (d) d.addEventListener('click', () => { const alt = S.cart[pid] || 0; delete S.cart[pid]; pfandMit(pid, -alt); kasseAktualisieren([pid, pfandVon(pid)]); });
+  const d = c.querySelector('[data-tdel]');
+  if (d)
+    d.addEventListener('click', () => {
+      const alt = S.cart[pid] || 0;
+      delete S.cart[pid];
+      pfandMit(pid, -alt);
+      kasseAktualisieren([pid, pfandVon(pid)]);
+    });
 }
 /* Letzter eigener Bon an diesem Stand (zum Korrigieren) */
 function letzterBon() {
   if (S.nachtrag || S.korrektur) return null;
   const b = myBons()[0];
-  if (!b || b.stand_id !== S.stand_id || b.status !== 'ok' || !stornoable().includes(b.bon_id) || Date.now() - new Date(b.zeit).getTime() > 20 * 60000) return null;
+  if (
+    !b ||
+    b.stand_id !== S.stand_id ||
+    b.status !== 'ok' ||
+    !stornoable().includes(b.bon_id) ||
+    Date.now() - new Date(b.zeit).getTime() > 20 * 60000
+  )
+    return null;
   return b;
 }
 function fussHtml() {
   if (ui.service) return '';
-  const total = cartTotal(), count = cartCount(), payout = total < 0, lb = letzterBon(), modus = S.nachtrag || S.korrektur;
+  const total = cartTotal(),
+    count = cartCount(),
+    payout = total < 0,
+    lb = letzterBon(),
+    modus = S.nachtrag || S.korrektur;
   return `${lb && !count ? `<div class="lastbon"><span class="num">Letzter Bon ${eur(lb.summe)} · ${fmtClock(lb.zeit)}</span><button class="mini-btn" data-korr="${esc(lb.bon_id)}">Korrigieren</button></div>` : ''}
   <div class="bar">
     <button class="sum${payout ? ' payout' : ''}" data-cart ${count ? '' : 'disabled'}>
@@ -1017,88 +1831,232 @@ function fussHtml() {
   </div>`;
 }
 function bindFuss(root) {
-  const c = root.querySelector('[data-cart]'); if (!c) return;
+  const c = root.querySelector('[data-cart]');
+  if (!c) return;
   c.addEventListener('click', () => go('cart'));
-  root.querySelector('[data-pay]').addEventListener('click', () => S.nachtrag || S.korrektur ? saveBon() : go('pay'));
-  const k = root.querySelector('[data-korr]'); if (k) k.addEventListener('click', () => { ui.korr = { bon_id: k.dataset.korr }; go('korrigieren'); });
+  root.querySelector('[data-pay]').addEventListener('click', () => (S.nachtrag || S.korrektur ? saveBon() : go('pay')));
+  const k = root.querySelector('[data-korr]');
+  if (k)
+    k.addEventListener('click', () => {
+      ui.korr = { bon_id: k.dataset.korr };
+      go('korrigieren');
+    });
 }
 /* Rückgeld als Fenster: schließt bei der nächsten Berührung */
 function rueckgeldFenster() {
-  const r = ui.rueckgeld; if (!r || ui.page || ui.overlay || !app.querySelector('#kf')) return;
-  app.insertAdjacentHTML('beforeend', `<div class="rgpop" data-rgpop role="status"><div class="rgkarte${r.aus ? ' aus' : r.diff ? ' diff' : ''}">${r.aus ? `<small>Auszahlen</small><b class="num">↑ ${eur(r.betrag)}</b>`
-    : r.diff ? `<small>${r.betrag > 0 ? 'Nachkassieren' : 'Zurückgeben'}</small><b class="num">${eur(Math.abs(r.betrag))}</b>`
-    : `<small>Rückgeld</small><b class="num">${eur(r.betrag)}</b><span class="num">gegeben ${eur(r.gegeben)}</span>`}</div></div>`);
+  const r = ui.rueckgeld;
+  if (!r || ui.page || ui.overlay || !app.querySelector('#kf')) return;
+  app.insertAdjacentHTML(
+    'beforeend',
+    `<div class="rgpop" data-rgpop role="status"><div class="rgkarte${r.aus ? ' aus' : r.diff ? ' diff' : ''}">${
+      r.aus
+        ? `<small>Auszahlen</small><b class="num">↑ ${eur(r.betrag)}</b>`
+        : r.diff
+          ? `<small>${r.betrag > 0 ? 'Nachkassieren' : 'Zurückgeben'}</small><b class="num">${eur(Math.abs(r.betrag))}</b>`
+          : `<small>Rückgeld</small><b class="num">${eur(r.betrag)}</b><span class="num">gegeben ${eur(r.gegeben)}</span>`
+    }</div></div>`
+  );
   const el = app.querySelector('[data-rgpop]');
-  const zu = e => { e.preventDefault(); e.stopPropagation(); ui.rueckgeld = null; el.remove(); };
-  el.addEventListener('pointerdown', zu); el.addEventListener('click', zu);
+  const zu = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    ui.rueckgeld = null;
+    el.remove();
+  };
+  el.addEventListener('pointerdown', zu);
+  el.addEventListener('click', zu);
 }
-/* Suche: Name, Suchbegriffe, Beschreibung, Kategorie; unscharf auch mit Tippfehlern */
-const norm = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9 ]+/g, ' ');
+/* Suchfeld mit großem X zum Leeren; beim Tippen nur neu zeichnen und Cursor behalten */
+function suchfeld(id, wert, label) {
+  return `<label class="search">${I.search}<input id="${id}" type="search" placeholder="Suchen" value="${esc(wert)}" aria-label="${esc(label)}" autocomplete="off">${wert ? `<button class="qx" type="button" data-qx="${id}" aria-label="Suche leeren">${I.x}</button>` : ''}</label>`;
+}
+function bindSuchfeld(root, id, setzen) {
+  const el = root.querySelector('#' + id);
+  if (!el) return;
+  el.addEventListener('input', () => {
+    setzen(el.value);
+    const pos = el.selectionStart;
+    render();
+    const n = document.getElementById(id);
+    if (n) {
+      n.focus();
+      n.setSelectionRange(pos, pos);
+    }
+  });
+  const x = root.querySelector(`[data-qx="${id}"]`);
+  if (x)
+    x.addEventListener('click', e => {
+      e.preventDefault();
+      setzen('');
+      render();
+      const n = document.getElementById(id);
+      if (n) n.focus();
+    });
+}
+/* Suche: Name, Suchbegriffe, Beschreibung, Kategorie; immer tolerant gegen Tippfehler und ähnlichen Klang */
+const norm = t =>
+  String(t || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9 ]+/g, ' ');
+const klang = w =>
+  w
+    .replace(/ae/g, 'e')
+    .replace(/oe/g, 'o')
+    .replace(/ue/g, 'u')
+    .replace(/sch/g, 's')
+    .replace(/ck/g, 'k')
+    .replace(/c(?!h)/g, 'k')
+    .replace(/ph/g, 'f')
+    .replace(/th/g, 't')
+    .replace(/tz/g, 'z')
+    .replace(/dt/g, 't')
+    .replace(/ie/g, 'i')
+    .replace(/y/g, 'i')
+    .replace(/v/g, 'f')
+    .replace(/qu/g, 'kw')
+    .replace(/([aeiou])h(?![aeiou])/g, '$1')
+    .replace(/(.)\1+/g, '$1');
 function abstand(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 9;
   // Levenshtein mit Vertauschung (Damerau, eingeschränkt)
-  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => { const r = new Array(n + 1).fill(0); r[0] = i; return r; });
+  const m = a.length,
+    n = b.length,
+    d = Array.from({ length: m + 1 }, (_, i) => {
+      const r = new Array(n + 1).fill(0);
+      r[0] = i;
+      return r;
+    });
   for (let j = 0; j <= n; j++) d[0][j] = j;
-  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
-    const k = a[i - 1] === b[j - 1] ? 0 : 1;
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + k);
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-  }
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++) {
+      const k = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + k);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
   return d[m][n];
 }
+/* Wort x passt zu Wort y: gleich, Anfang, oder wenige Fehler (auch am Wortanfang beim Weitertippen) */
+function wortPasst(x, y) {
+  if (y.includes(x)) return true;
+  const erl = x.length >= 7 ? 2 : x.length >= 3 ? 1 : 0;
+  if (!erl) return false;
+  if (x.length >= 4) for (let l = x.length - 1; l <= x.length + 1; l++) if (l > 0 && l <= y.length && abstand(x, y.slice(0, l)) <= erl) return true;
+  return abstand(x, y) <= erl;
+}
+const suchCache = new Map();
 function trifft(p, q) {
-  const text = norm([p.name, p.suchbegriffe, p.beschreibung, p.kategorie].join(' ')), w = norm(q).trim().split(/\s+/).filter(Boolean);
+  const w = norm(q).trim().split(/\s+/).filter(Boolean);
   if (!w.length) return true;
-  if (w.every(x => text.includes(x))) return true;
-  if (!S.unscharf) return false;
-  const woerter = text.split(/\s+/).filter(Boolean);
-  return w.every(x => text.includes(x) || woerter.some(y => { const erl = x.length >= 7 ? 2 : x.length >= 4 ? 1 : 0; return erl && (abstand(x, y) <= erl || abstand(x, y.slice(0, x.length)) <= erl); }));
+  const roh = norm([p.name, p.suchbegriffe, p.beschreibung, p.kategorie].join(' '));
+  let woerter = suchCache.get(roh);
+  if (!woerter) {
+    const r = roh.split(/\s+/).filter(Boolean);
+    woerter = { r, k: r.map(klang), t: roh };
+    suchCache.set(roh, woerter);
+  }
+  return w.every(x => woerter.t.includes(x) || woerter.r.some(y => wortPasst(x, y)) || woerter.k.some(y => wortPasst(klang(x), y)));
 }
 function serviceProdukte() {
   const alle = (L.produkte && L.produkte.produkte) || PRODS().map(p => Object.assign({ aktiv: true }, p));
-  return alle.filter(p => !p.vorschlag).slice().sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.kategorie.localeCompare(b.kategorie) || ((a.aktiv === false) - (b.aktiv === false)) || a.sortierung - b.sortierung || a.name.localeCompare(b.name));
+  return alle
+    .filter(p => !p.vorschlag)
+    .slice()
+    .sort(
+      (a, b) =>
+        kat(a.kategorie).sortierung - kat(b.kategorie).sortierung ||
+        a.kategorie.localeCompare(b.kategorie) ||
+        (a.aktiv === false) - (b.aktiv === false) ||
+        a.sortierung - b.sortierung ||
+        a.name.localeCompare(b.name)
+    );
 }
 function kasse() {
   const st = stand();
   const sortiment = ui.service ? serviceProdukte() : sortimentFor(st);
   const cats = [...new Set(sortiment.map(p => p.kategorie))];
   if (ui.kat !== 'Alle' && !cats.includes(ui.kat)) ui.kat = 'Alle';
-  const lt = leitet();
-  let items = ui.service ? sortiment : sortiment.filter(p => lt || availOf(st.stand_id, p.produkt_id) !== 'nicht_da');
+  let items = ui.service ? sortiment : sortiment.filter(p => availOf(st.stand_id, p.produkt_id) !== 'nicht_da');
   const q = ui.q.trim();
-  if (q) items = items.filter(p => trifft(p, q));
-  else if (ui.kat !== 'Alle') items = items.filter(p => p.kategorie === ui.kat);
-  let grid = '', last = null;
+  if (q) {
+    const genau = p => (norm([p.name, p.suchbegriffe].join(' ')).includes(norm(q).trim()) ? 0 : 1);
+    items = items.filter(p => trifft(p, q)).sort((a, b) => genau(a) - genau(b));
+  } else if (ui.kat !== 'Alle') items = items.filter(p => p.kategorie === ui.kat);
+  let grid = '',
+    last = null;
   const grouped = !q && ui.kat === 'Alle' && cats.length > 1;
   for (const p of items) {
-    if (grouped && p.kategorie !== last) { grid += `<div class="grouphead">${esc(p.kategorie)}</div>`; last = p.kategorie; }
+    if (grouped && p.kategorie !== last) {
+      grid += `<div class="grouphead">${esc(p.kategorie)}</div>`;
+      last = p.kategorie;
+    }
     grid += zelleHtml(p, st);
   }
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
   const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !inStandzeit(st);
+  const modus = !S.nachtrag && !ui.service && kassenModus();
   const html = `
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
-  ${ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
+  ${modus ? `<div class="banner warn">${modus === 'aushilfe' ? 'Aushilfe' : 'Nach Schicht'} · Bons zur Bestätigung</div>` : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
   <div class="filters">
-    <div class="suchzeile"><label class="search">${I.search}<input id="q" type="search" placeholder="Suchen" value="${esc(ui.q)}" aria-label="Produkt suchen"><button class="unscharf" data-unscharf aria-pressed="${!!S.unscharf}" aria-label="Unscharfe Suche" title="Unscharf suchen">≈</button></label>
+    <div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}
       ${darfService() ? `<button class="servicebtn" data-service aria-pressed="${!!ui.service}">${I.gear}<span>Service</span></button>` : ''}</div>
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
   </div>
   <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
   <div class="kfuss" id="kf">${fussHtml()}</div>`;
-  return [html, root => {
-    const qi = root.querySelector('#q');
-    qi.addEventListener('input', () => { ui.q = qi.value; const pos = qi.selectionStart; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); });
-    root.querySelector('[data-unscharf]').addEventListener('click', e => { e.preventDefault(); S.unscharf = !S.unscharf; render(); });
-    root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { ui.kat = b.dataset.k; ui.q = ''; render(); document.getElementById('gw').scrollTop = 0; }));
-    root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
-    bindFuss(root);
-    const sv = root.querySelector('[data-service]'); if (sv) sv.addEventListener('click', () => { ui.service = !ui.service; ui.kat = 'Alle'; if (ui.service) produkteLaden().then(() => { if (ui.service && !ui.page) render(); }); render(); });
-    const np = root.querySelector('[data-neuprod]'); if (np) np.addEventListener('click', () => openProdukt(null, null));
-    const nt = root.querySelector('[data-endnt]'); if (nt) nt.addEventListener('click', () => { S.nachtrag = null; S.cart = {}; render(); });
-    const ek = root.querySelector('[data-endkorr]'); if (ek) ek.addEventListener('click', () => { S.korrektur = null; S.cart = {}; render(); });
-  }];
+  return [
+    html,
+    root => {
+      bindSuchfeld(root, 'q', v => {
+        ui.q = v;
+      });
+      root.querySelectorAll('[data-k]').forEach(b =>
+        b.addEventListener('click', () => {
+          ui.kat = b.dataset.k;
+          ui.q = '';
+          render();
+          document.getElementById('gw').scrollTop = 0;
+        })
+      );
+      root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
+      bindFuss(root);
+      const sv = root.querySelector('[data-service]');
+      if (sv)
+        sv.addEventListener('click', () => {
+          ui.service = !ui.service;
+          ui.kat = 'Alle';
+          if (ui.service)
+            produkteLaden().then(() => {
+              if (ui.service && !ui.page) render();
+              loadImages();
+            });
+          render();
+        });
+      const np = root.querySelector('[data-neuprod]');
+      if (np) np.addEventListener('click', () => openProdukt(null, null));
+      const nt = root.querySelector('[data-endnt]');
+      if (nt)
+        nt.addEventListener('click', () => {
+          S.nachtrag = null;
+          S.cart = {};
+          render();
+        });
+      const ek = root.querySelector('[data-endkorr]');
+      if (ek)
+        ek.addEventListener('click', () => {
+          S.korrektur = null;
+          S.cart = {};
+          render();
+        });
+    }
+  ];
 }
 /* Nur die getippte Kachel und die Summe neu zeichnen: schnell auch auf älteren Handys */
 function kasseAktualisieren(pids) {
@@ -1106,57 +2064,116 @@ function kasseAktualisieren(pids) {
   if (ui.page || ui.overlay || !kf || !S.stand_id || app.querySelector('[data-scrim], [data-ov]')) return render();
   const st = stand();
   [...new Set(pids.filter(Boolean))].forEach(pid => {
-    const c = app.querySelector(`.cell[data-cell="${CSS.escape(pid)}"]`), p = prod(pid);
+    const c = app.querySelector(`.cell[data-cell="${CSS.escape(pid)}"]`),
+      p = prod(pid);
     if (!c || !p) return;
     c.insertAdjacentHTML('afterend', zelleHtml(p, st));
-    const neu = c.nextElementSibling; c.remove(); bindZelle(neu);
+    const neu = c.nextElementSibling;
+    c.remove();
+    bindZelle(neu);
   });
-  kf.innerHTML = fussHtml(); bindFuss(kf);
+  kf.innerHTML = fussHtml();
+  bindFuss(kf);
+  const sum = kf.querySelector('.bar .sum b');
+  if (sum) sum.classList.add('hupf'); // kurzes Hüpfen der Summe
   save();
 }
 /* Pfand: gekoppeltes Produkt kommt automatisch mit */
-const pfandVon = pid => { const p = prod(pid); return p && p.pfand_id && prod(p.pfand_id) ? p.pfand_id : null; };
+const pfandVon = pid => {
+  const p = prod(pid);
+  return p && p.pfand_id && prod(p.pfand_id) ? p.pfand_id : null;
+};
 function pfandMit(pid, d) {
-  const pf = pfandVon(pid); if (!pf || !d) return;
+  const pf = pfandVon(pid);
+  if (!pf || !d) return;
   const n = Math.max(0, (S.cart[pf] || 0) + d);
-  if (n) S.cart[pf] = n; else delete S.cart[pf];
+  if (n) S.cart[pf] = n;
+  else delete S.cart[pf];
 }
 function change(pid, d) {
   if (d > 0 && availOf(S.stand_id, pid) !== 'verfuegbar') return go('info', pid);
-  const alt = S.cart[pid] || 0, n = Math.max(0, alt + d);
-  if (n) S.cart[pid] = n; else delete S.cart[pid];
+  const alt = S.cart[pid] || 0,
+    n = Math.max(0, alt + d);
+  if (n) S.cart[pid] = n;
+  else delete S.cart[pid];
   if (n !== alt) pfandMit(pid, n - alt);
   kasseAktualisieren([pid, pfandVon(pid)]);
 }
 
 function linesHtml() {
-  return `<div class="lines">${cartLines().map(l => `<div class="line">
+  return `<div class="lines">${cartLines()
+    .map(
+      l => `<div class="line">
     <div class="n"><b>${esc(l.p.name)}</b><small class="num">${l.menge} × ${eur(l.einzel)}</small></div>
     <div class="step"><button data-dec="${esc(l.p.produkt_id)}" aria-label="weniger">−</button><span class="num">${l.menge}</span><button data-inc="${esc(l.p.produkt_id)}" aria-label="mehr">+</button></div>
     <div class="ls num${l.summe < 0 ? ' neg' : ''}">${eur(l.summe)}</div>
-    <button class="del" data-del="${esc(l.p.produkt_id)}" aria-label="entfernen">${I.trash}</button></div>`).join('')}</div>`;
+    <button class="del" data-del="${esc(l.p.produkt_id)}" aria-label="entfernen">${I.trash}</button></div>`
+    )
+    .join('')}</div>`;
 }
 function bindLines(root) {
-  root.querySelectorAll('[data-inc]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.inc; S.cart[id] = (S.cart[id] || 0) + 1; pfandMit(id, 1); render(); }));
-  root.querySelectorAll('[data-dec]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dec; S.cart[id] = (S.cart[id] || 0) - 1; if (S.cart[id] <= 0) delete S.cart[id]; pfandMit(id, -1); if (!cartCount()) ui.overlay = null; render(); }));
-  root.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.del, alt = S.cart[id] || 0; delete S.cart[id]; pfandMit(id, -alt); if (!cartCount()) ui.overlay = null; render(); }));
+  root.querySelectorAll('[data-inc]').forEach(b =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.inc;
+      S.cart[id] = (S.cart[id] || 0) + 1;
+      pfandMit(id, 1);
+      render();
+    })
+  );
+  root.querySelectorAll('[data-dec]').forEach(b =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.dec;
+      S.cart[id] = (S.cart[id] || 0) - 1;
+      if (S.cart[id] <= 0) delete S.cart[id];
+      pfandMit(id, -1);
+      if (!cartCount()) ui.overlay = null;
+      render();
+    })
+  );
+  root.querySelectorAll('[data-del]').forEach(b =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.del,
+        alt = S.cart[id] || 0;
+      delete S.cart[id];
+      pfandMit(id, -alt);
+      if (!cartCount()) ui.overlay = null;
+      render();
+    })
+  );
 }
 
 OV.cart = {
   titel: () => 'Warenkorb',
-  body: () => { const t = cartTotal(); return cartLines().length ? linesHtml() + `<div class="line" style="border:0"><div class="n"><b>${t < 0 ? 'Auszahlen' : 'Summe'}</b></div><div class="ls num${t < 0 ? ' neg' : ''}" style="font-size:20px">${eur(Math.abs(t))}</div></div>` : listeLeer('Leer'); },
-  footer: () => { const m = S.nachtrag || S.korrektur; return `<button class="btn ghost" data-x="clear">Leeren</button><button class="btn${cartTotal() < 0 && !m ? ' payout' : ''}" style="flex:1" data-x="topay">${m ? 'Speichern' : cartTotal() < 0 ? 'Auszahlen' : 'Kassieren'}</button>`; },
+  body: () => {
+    const t = cartTotal();
+    return cartLines().length
+      ? linesHtml() +
+          `<div class="line" style="border:0"><div class="n"><b>${t < 0 ? 'Auszahlen' : 'Summe'}</b></div><div class="ls num${t < 0 ? ' neg' : ''}" style="font-size:20px">${eur(Math.abs(t))}</div></div>`
+      : listeLeer('Leer');
+  },
+  footer: () => {
+    const m = S.nachtrag || S.korrektur;
+    return `<button class="btn ghost" data-x="clear">Leeren</button><button class="btn${cartTotal() < 0 && !m ? ' payout' : ''}" style="flex:1" data-x="topay">${m ? 'Speichern' : cartTotal() < 0 ? 'Auszahlen' : 'Kassieren'}</button>`;
+  },
   bind: root => {
     bindLines(root);
-    root.querySelector('[data-x="clear"]').addEventListener('click', () => { S.cart = {}; ui.overlay = null; render(); });
-    root.querySelector('[data-x="topay"]').addEventListener('click', () => { if (S.nachtrag || S.korrektur) saveBon(); else go('pay'); });
+    root.querySelector('[data-x="clear"]').addEventListener('click', () => {
+      S.cart = {};
+      ui.overlay = null;
+      render();
+    });
+    root.querySelector('[data-x="topay"]').addEventListener('click', () => {
+      if (S.nachtrag || S.korrektur) saveBon();
+      else go('pay');
+    });
   }
 };
 
-const scheinText = v => v < 1 ? Math.round(v * 100) + ' ct' : (Number.isInteger(v) ? v : v.toFixed(2).replace('.', ',')) + ' €';
+const scheinText = v => (v < 1 ? Math.round(v * 100) + ' ct' : (Number.isInteger(v) ? v : v.toFixed(2).replace('.', ',')) + ' €');
 /* Bezahlen als Rechnung: gegeben − zu zahlen = Rückgeld / es fehlt (feste Höhe, nichts verschiebt sich) */
 function rechnungHtml() {
-  const total = cartTotal(), g = ui.payGiven;
+  const total = cartTotal(),
+    g = ui.payGiven;
   if (g == null) return `<div class="rechnung"><div class="rz mitte"><small>Zu zahlen</small><b class="num">${eur(total)}</b></div></div>`;
   const rest = g - total;
   return `<div class="rechnung voll"><div class="rz"><small>Gegeben</small><b class="num">${eur(g)}</b></div><span class="op">−</span>
@@ -1164,53 +2181,137 @@ function rechnungHtml() {
     <div class="rz ${rest < 0 ? 'fehlt' : 'zurueck'}"><small>${rest < 0 ? 'Es fehlt' : 'Rückgeld'}</small><b class="num">${eur(Math.abs(rest))}</b></div></div>`;
 }
 OV.pay = {
-  open: () => { ui.payGiven = null; ui.payParts = []; ui.payInput = ''; },
-  titel: () => cartTotal() < 0 ? 'Auszahlen' : 'Kassieren',
+  open: () => {
+    ui.payGiven = null;
+    ui.payParts = [];
+    ui.payInput = '';
+  },
+  titel: () => (cartTotal() < 0 ? 'Auszahlen' : 'Kassieren'),
   body: () => {
-    const total = cartTotal(), payout = total < 0;
+    const total = cartTotal(),
+      payout = total < 0;
     const notes = (E().schnellbetraege || [0.5, 1, 2, 5, 10, 20, 50]).slice().sort((a, b) => a - b);
     return `${linesHtml()}
-      ${payout ? `<div class="due payout"><small>Auszahlen</small><b class="num">↑ ${eur(-total)}</b></div>`
-      : `${rechnungHtml()}
-      <div class="cash">${notes.map(v => { const c = Math.round(v * 100), n = ui.payParts.filter(x => x === c).length; return `<button data-g="${c}">${scheinText(v)}${n ? `<span class="cnt">${n}×</span>` : ''}</button>`; }).join('')}</div>
+      ${
+        payout
+          ? `<div class="due payout"><small>Auszahlen</small><b class="num">↑ ${eur(-total)}</b></div>`
+          : `${rechnungHtml()}
+      <div class="cash">${notes
+        .map(v => {
+          const c = Math.round(v * 100),
+            n = ui.payParts.filter(x => x === c).length;
+          return `<button data-g="${c}">${scheinText(v)}${n ? `<span class="cnt">${n}×</span>` : ''}</button>`;
+        })
+        .join('')}</div>
       <div class="givenrow"><input id="g-in" inputmode="decimal" placeholder="Betrag" aria-label="Gegebener Betrag" value="${esc(ui.payInput)}">
-        <span>${ui.payParts.length ? `<button class="mini-btn" data-x="undo" aria-label="Letzten Betrag entfernen">↶</button>` : ''}${ui.payGiven != null ? '<button class="mini-btn" data-x="reset">Zurücksetzen</button>' : ''}</span></div>`}`;
+        <span>${ui.payParts.length ? `<button class="mini-btn" data-x="undo" aria-label="Letzten Betrag entfernen">↶</button>` : ''}${ui.payGiven != null ? '<button class="mini-btn" data-x="reset">Zurücksetzen</button>' : ''}</span></div>`
+      }`;
   },
   footer: () => {
-    const t = cartTotal(), short = t >= 0 && ui.payGiven != null && ui.payGiven < t;
+    const t = cartTotal(),
+      short = t >= 0 && ui.payGiven != null && ui.payGiven < t;
     return `<button class="btn ghost" data-close>Zurück</button><button class="btn${t < 0 ? ' payout' : ''}" style="flex:1" data-x="save" ${short ? 'disabled' : ''}>${t < 0 ? 'Ausgezahlt' : ui.payGiven == null ? 'Passend bezahlt' : 'Bezahlt'}</button>`;
   },
   bind: root => {
     bindLines(root);
-    root.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => { ui.payParts.push(+b.dataset.g); ui.payGiven = ui.payParts.reduce((a, x) => a + x, 0); ui.payInput = ''; render(); }));
+    root.querySelectorAll('[data-g]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.payParts.push(+b.dataset.g);
+        ui.payGiven = ui.payParts.reduce((a, x) => a + x, 0);
+        ui.payInput = '';
+        render();
+      })
+    );
     const gi = root.querySelector('#g-in');
-    if (gi) gi.addEventListener('input', () => { ui.payInput = gi.value; const v = parseFloat(gi.value.replace(',', '.')); ui.payGiven = isNaN(v) ? null : Math.round(v * 100); ui.payParts = []; const pos = gi.selectionStart; render(); const n = app.querySelector('#g-in'); n.focus(); n.setSelectionRange(pos, pos); });
-    const x = (k, f) => { const b = root.querySelector(`[data-x="${k}"]`); if (b) b.addEventListener('click', f); };
-    x('undo', () => { ui.payParts.pop(); ui.payGiven = ui.payParts.length ? ui.payParts.reduce((a, v) => a + v, 0) : null; render(); });
-    x('reset', () => { ui.payGiven = null; ui.payParts = []; ui.payInput = ''; render(); });
+    if (gi)
+      gi.addEventListener('input', () => {
+        ui.payInput = gi.value;
+        const v = parseFloat(gi.value.replace(',', '.'));
+        ui.payGiven = isNaN(v) ? null : Math.round(v * 100);
+        ui.payParts = [];
+        const pos = gi.selectionStart;
+        render();
+        const n = app.querySelector('#g-in');
+        n.focus();
+        n.setSelectionRange(pos, pos);
+      });
+    const x = (k, f) => {
+      const b = root.querySelector(`[data-x="${k}"]`);
+      if (b) b.addEventListener('click', f);
+    };
+    x('undo', () => {
+      ui.payParts.pop();
+      ui.payGiven = ui.payParts.length ? ui.payParts.reduce((a, v) => a + v, 0) : null;
+      render();
+    });
+    x('reset', () => {
+      ui.payGiven = null;
+      ui.payParts = [];
+      ui.payInput = '';
+      render();
+    });
     x('save', saveBon);
   }
 };
 
 function saveBon() {
-  const lines = cartLines(); if (!lines.length) return;
-  const total = cartTotal(), nt = S.nachtrag, ko = S.korrektur;
-  const gegeben = nt || ko ? null : (total < 0 ? 0 : (ui.payGiven == null ? total : ui.payGiven));
+  const lines = cartLines();
+  if (!lines.length) return;
+  const total = cartTotal(),
+    nt = S.nachtrag,
+    ko = S.korrektur;
+  const gegeben = nt || ko ? null : total < 0 ? 0 : ui.payGiven == null ? total : ui.payGiven;
   const bon = {
-    bon_id: uid(), zeit: nt ? nt.zeit : ko ? ko.zeit : jetzt().toISOString(), stand_id: nt ? nt.stand_id : ko ? ko.stand_id : S.stand_id,
-    benutzer_id: S.user.benutzer_id, geraet_id: S.geraet_id, anzahl_artikel: cartCount(), summe: total,
-    gegeben, rueckgeld: nt || ko ? null : (total < 0 ? -total : gegeben - total),
-    status: 'ok', art: nt ? 'nachtrag' : 'kasse', korrektur_von: ko ? ko.bon_id : '',
-    positionen: lines.map((l, i) => ({ pos_nr: i + 1, produkt_id: l.p.produkt_id, produktname: l.p.name, kategorie: l.p.kategorie, einzelpreis: l.einzel, menge: l.menge, zeilensumme: l.summe }))
+    bon_id: uid(),
+    zeit: nt ? nt.zeit : ko ? ko.zeit : jetzt().toISOString(),
+    stand_id: nt ? nt.stand_id : ko ? ko.stand_id : S.stand_id,
+    benutzer_id: S.user.benutzer_id,
+    geraet_id: S.geraet_id,
+    anzahl_artikel: cartCount(),
+    summe: total,
+    gegeben,
+    rueckgeld: nt || ko ? null : total < 0 ? -total : gegeben - total,
+    status: 'ok',
+    art: nt ? 'nachtrag' : 'kasse',
+    korrektur_von: ko ? ko.bon_id : '',
+    modus: nt ? '' : kassenModus(ko ? ko.stand_id : S.stand_id) || '',
+    positionen: lines.map((l, i) => ({
+      pos_nr: i + 1,
+      produkt_id: l.p.produkt_id,
+      produktname: l.p.name,
+      kategorie: l.p.kategorie,
+      einzelpreis: l.einzel,
+      menge: l.menge,
+      zeilensumme: l.summe
+    }))
   };
   // Korrektur: erst jetzt den alten Bon stornieren
   if (ko) stornoEnqueue(ko.bon_id, true);
   S.bons.push(bon);
-  S.cart = {}; ui.overlay = null; S.nachtrag = null; S.korrektur = null;
-  ui.rueckgeld = nt ? null : ko ? (total !== ko.summe ? { diff: true, betrag: total - ko.summe } : null) : total < 0 ? { aus: true, betrag: -total } : bon.rueckgeld > 0 ? { betrag: bon.rueckgeld, gegeben: ui.payGiven } : null;
-  if (nt) S.nachtrag = nt;   // Nachtrag: mehrere Bons nacheinander
+  S.cart = {};
+  ui.overlay = null;
+  S.nachtrag = null;
+  S.korrektur = null;
+  ui.rueckgeld = nt
+    ? null
+    : ko
+      ? total !== ko.summe
+        ? { diff: true, betrag: total - ko.summe }
+        : null
+      : total < 0
+        ? { aus: true, betrag: -total }
+        : bon.rueckgeld > 0
+          ? { betrag: bon.rueckgeld, gegeben: ui.payGiven }
+          : null;
+  if (nt) S.nachtrag = nt; // Nachtrag: mehrere Bons nacheinander
   enqueue('Bon', bon);
-  if (ko && ko.zurueck) { const r = ui.rueckgeld; ui.rueckgeld = null; go(ko.zurueck); toast(r ? 'Korrigiert · ' + eur(Math.abs(r.betrag)) + (r.betrag > 0 ? ' nachkassieren' : ' zurückgeben') : 'Korrigiert'); return; }
+  if (ko && ko.zurueck) {
+    const r = ui.rueckgeld;
+    ui.rueckgeld = null;
+    go(ko.zurueck);
+    toast(r ? 'Korrigiert · ' + eur(Math.abs(r.betrag)) + (r.betrag > 0 ? ' nachkassieren' : ' zurückgeben') : 'Korrigiert');
+    return;
+  }
   render();
   if (nt) toast(`Nachtrag ${eur(total)}`);
   else if (ko && !ui.rueckgeld) toast('Korrigiert');
@@ -1218,114 +2319,240 @@ function saveBon() {
 /* Bon korrigieren: Inhalt in den Warenkorb, beim Speichern wird der alte storniert; die Uhrzeit bleibt */
 function korrekturStarten(b, zurueck) {
   S.cart = {};
-  (b.pos || b.positionen || []).forEach(p => { if (prod(p.produkt_id)) S.cart[p.produkt_id] = (S.cart[p.produkt_id] || 0) + p.menge; });
+  (b.pos || b.positionen || []).forEach(p => {
+    if (prod(p.produkt_id)) S.cart[p.produkt_id] = (S.cart[p.produkt_id] || 0) + p.menge;
+  });
   S.korrektur = { bon_id: b.bon_id, zeit: b.zeit, stand_id: b.stand_id || S.stand_id, summe: b.summe, zurueck: zurueck || null };
-  S.nachtrag = null; ui.rueckgeld = null; ui.service = false; ui.overlay = null;
+  S.nachtrag = null;
+  ui.rueckgeld = null;
+  ui.service = false;
+  ui.overlay = null;
   if (S.stand_id !== S.korrektur.stand_id) S.stand_id = S.korrektur.stand_id;
   home();
 }
 OV.korrigieren = {
   titel: () => 'Bon korrigieren?',
-  body: () => { const b = ui.korr && (ui.korr.bon || S.bons.find(x => x.bon_id === ui.korr.bon_id)); return b ? `<p style="margin:0;font-size:18px"><b class="num">${eur(b.summe)}</b> · ${fmtClock(b.zeit)}</p><span class="muted">${esc(typeof b.positionen === 'string' ? b.positionen : b.positionen.map(p => p.menge + '× ' + p.produktname).join(', '))}</span>` : ''; },
+  body: () => {
+    const b = ui.korr && (ui.korr.bon || S.bons.find(x => x.bon_id === ui.korr.bon_id));
+    return b
+      ? `<p style="margin:0;font-size:18px"><b class="num">${eur(b.summe)}</b> · ${fmtClock(b.zeit)}</p><span class="muted">${esc(typeof b.positionen === 'string' ? b.positionen : b.positionen.map(p => p.menge + '× ' + p.produktname).join(', '))}</span>`
+      : '';
+  },
   footer: () => `<button class="btn ghost" data-close>Abbrechen</button><button class="btn" style="flex:1" data-x="ja">Ändern</button>`,
-  bind: root => root.querySelector('[data-x="ja"]').addEventListener('click', () => {
-    const b = ui.korr && (ui.korr.bon || S.bons.find(x => x.bon_id === ui.korr.bon_id)); if (!b) return closeOverlay();
-    korrekturStarten(b, ui.korr.zurueck);
-  })
+  bind: root =>
+    root.querySelector('[data-x="ja"]').addEventListener('click', () => {
+      const b = ui.korr && (ui.korr.bon || S.bons.find(x => x.bon_id === ui.korr.bon_id));
+      if (!b) return closeOverlay();
+      korrekturStarten(b, ui.korr.zurueck);
+    })
 };
 
 /* Hinweis, wenn die Aufgabe Standleitung nicht zur Rolle passt */
 OV.rolle = {
   zurueck: () => null,
   titel: () => 'Rolle passt nicht',
-  body: () => `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat die Rolle ${esc(ui.rollePerson.rolle)}.` : 'Ein Platzhalter hat noch keine Rolle.'} Die Aufgabe Standleitung braucht mindestens die Rolle Standleitung.</p>`,
-  footer: () => `<button class="btn ghost" data-close>Schließen</button>${rang() >= 3 && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zur Rollenverteilung</button>' : ''}`,
-  bind: root => { const b = root.querySelector('[data-x="rollen"]'); if (b) b.addEventListener('click', () => { ui.overlay = null; go('personen', { offen: ui.rollePerson.benutzer_id }); }); }
+  body: () =>
+    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat die Rolle ${esc(ui.rollePerson.rolle)}.` : 'Ein Platzhalter hat noch keine Rolle.'} Die Aufgabe Standleitung braucht mindestens die Rolle Standleitung.</p>`,
+  footer: () =>
+    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 3 && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zur Rollenverteilung</button>' : ''}`,
+  bind: root => {
+    const b = root.querySelector('[data-x="rollen"]');
+    if (b)
+      b.addEventListener('click', () => {
+        ui.overlay = null;
+        go('personen', { offen: ui.rollePerson.benutzer_id });
+      });
+  }
 };
 
 /* ---------- Info und Bild ---------- */
 OV.info = {
-  open: pid => { ui.info = pid; },
+  open: pid => {
+    ui.info = pid;
+  },
   titel: () => (prod(ui.info) || {}).name || '',
   body: () => {
-    const p = prod(ui.info); if (!p) return '';
-    const out = availOf(S.stand_id, p.produkt_id) === 'ausverkauft';
+    const p = prod(ui.info);
+    if (!p) return '';
     const pics = [];
     if (p.bild) pics.push({ src: imgUrl('bilder', p.bild), name: p.name });
     (p.info || []).filter(i => i.typ === 'bild').forEach(i => pics.push({ src: imgUrl('info', i.name), name: i.name }));
     const av = availOf(S.stand_id, p.produkt_id);
     const verf = leitet()
-      ? `<div class="seg avail">${[['verfuegbar', 'Verfügbar'], ['ausverkauft', 'Ausverkauft'], ['nicht_da', 'Ausblenden']].map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`).join('')}</div>`
-      : av === 'verfuegbar' ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>' : '<div class="info-msg">Ausverkauft gemeldet</div>';
+      ? `<div class="seg avail">${[
+          ['verfuegbar', 'Verfügbar'],
+          ['ausverkauft', 'Ausverkauft'],
+          ['nicht_da', 'Ausblenden']
+        ]
+          .map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`)
+          .join('')}</div>`
+      : av === 'verfuegbar'
+        ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>'
+        : '<div class="info-msg">Ausverkauft gemeldet</div>';
     return `<div class="infohead"><b class="num">${eur(preis(p))}</b><span class="muted">${esc(p.kategorie)}</span></div>
       ${verf}
       ${p.verantwortlich ? `<p class="muted" style="margin:0">Verantwortlich: ${esc(p.verantwortlich)}</p>` : ''}
-      ${pics.length ? `<div class="gallery">${pics.map(x => `<figure>${x.src ? `<button class="zoom" data-zoom="${esc(x.src)}"><img src="${x.src}" alt="${esc(x.name)}"></button>` : `<div class="ph">${ladeHtml}</div>`}</figure>`).join('')}</div>` : ''}
+      ${pics.length ? `<div class="gallery">${pics.map(x => `<figure>${x.src ? `<button class="zoom" data-zoom="${esc(x.src)}"><img src="${x.src}" alt="${esc(x.name)}"></button>` : `<div class="ph">${spinHtml}</div>`}</figure>`).join('')}</div>` : ''}
       ${p.beschreibung ? `<p class="desc">${esc(p.beschreibung)}</p>` : ''}
-      ${(p.info || []).filter(i => i.typ === 'dok').map(d => d.url ? `<a class="doc" href="${esc(d.url)}" target="_blank" rel="noopener"><span class="ic">PDF</span><span>${esc(d.name)}</span></a>` : `<div class="doc"><span class="ic">PDF</span><span>${esc(d.name)}</span></div>`).join('')}`;
+      ${(p.info || [])
+        .filter(i => i.typ === 'dok')
+        .map(d =>
+          d.url
+            ? `<a class="doc" href="${esc(d.url)}" target="_blank" rel="noopener"><span class="ic">PDF</span><span>${esc(d.name)}</span></a>`
+            : `<div class="doc"><span class="ic">PDF</span><span>${esc(d.name)}</span></div>`
+        )
+        .join('')}`;
   },
-  footer: () => `<button class="btn ghost" data-close>Schließen</button>${rang() >= 2 || (prod(ui.info) || {}).verantwortlich_id === S.user.benutzer_id ? '<button class="btn blue" data-x="edit">Bearbeiten</button>' : ''}<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>`,
+  footer: () =>
+    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 2 || (prod(ui.info) || {}).verantwortlich_id === S.user.benutzer_id ? '<button class="btn blue" data-x="edit">Bearbeiten</button>' : ''}<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>`,
   bind: root => {
-    root.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => {
-      if (b.getAttribute('aria-pressed') === 'true') return;
-      if (b.dataset.v === 'verfuegbar') return verfuegbarkeit('verfuegbar');
-      ui.verfNeu = b.dataset.v; go('verfFrage');
-    }));
-    root.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => { ui.zoom = b.dataset.zoom; go('bild'); }));
-    const add = root.querySelector('[data-x="add"]'); if (add) add.addEventListener('click', () => { ui.overlay = null; change(ui.info, +1); });
-    const ed = root.querySelector('[data-x="edit"]'); if (ed) ed.addEventListener('click', () => { ui.overlay = null; openProdukt(ui.info, null); });
+    root.querySelectorAll('[data-v]').forEach(b =>
+      b.addEventListener('click', () => {
+        if (b.getAttribute('aria-pressed') === 'true') return;
+        if (b.dataset.v === 'verfuegbar') return verfuegbarkeit('verfuegbar');
+        ui.verfNeu = b.dataset.v;
+        go('verfFrage');
+      })
+    );
+    root.querySelectorAll('[data-zoom]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.zoom = b.dataset.zoom;
+        go('bild');
+      })
+    );
+    const add = root.querySelector('[data-x="add"]');
+    if (add)
+      add.addEventListener('click', () => {
+        ui.overlay = null;
+        change(ui.info, +1);
+      });
+    const ed = root.querySelector('[data-x="edit"]');
+    if (ed)
+      ed.addEventListener('click', () => {
+        ui.overlay = null;
+        openProdukt(ui.info, null);
+      });
   }
 };
 function verfuegbarkeit(status) {
   enqueue('Verfuegbarkeit', { stand_id: S.stand_id, produkt_id: ui.info, status, geaendert_am: new Date().toISOString() });
   if (status !== 'verfuegbar') delete S.cart[ui.info];
-  ui.overlay = 'info'; render();
+  ui.overlay = 'info';
+  render();
   toast(status === 'verfuegbar' ? 'Wieder verfügbar' : status === 'ausverkauft' ? 'Als ausverkauft gemeldet' : 'Ausgeblendet');
 }
 OV.verfFrage = {
   zurueck: () => 'info',
-  titel: () => ui.verfNeu === 'nicht_da' ? 'Ausblenden?' : 'Ausverkauft melden?',
-  body: () => `<p style="margin:0;font-size:18px"><b>${esc((prod(ui.info) || {}).name)}</b> ${ui.verfNeu === 'nicht_da' ? 'an diesem Stand ausblenden?' : 'ist wirklich ausverkauft?'}</p>`,
-  footer: () => `<button class="btn ghost" data-close>Abbrechen</button><button class="btn danger" style="flex:1" data-x="ja">${ui.verfNeu === 'nicht_da' ? 'Ausblenden' : 'Ja, ausverkauft'}</button>`,
+  titel: () => (ui.verfNeu === 'nicht_da' ? 'Ausblenden?' : 'Ausverkauft melden?'),
+  body: () =>
+    `<p style="margin:0;font-size:18px"><b>${esc((prod(ui.info) || {}).name)}</b> ${ui.verfNeu === 'nicht_da' ? 'an diesem Stand ausblenden?' : 'ist wirklich ausverkauft?'}</p>`,
+  footer: () =>
+    `<button class="btn ghost" data-close>Abbrechen</button><button class="btn danger" style="flex:1" data-x="ja">${ui.verfNeu === 'nicht_da' ? 'Ausblenden' : 'Ja, ausverkauft'}</button>`,
   bind: root => root.querySelector('[data-x="ja"]').addEventListener('click', () => verfuegbarkeit(ui.verfNeu))
 };
 OV.bild = {
-  screen: true, zurueck: () => ui.page ? null : 'info',
+  screen: true,
+  zurueck: () => (ui.page ? null : 'info'),
   body: () => `<div class="zoomview"><img src="${ui.zoom}" alt=""><button class="close big" data-close aria-label="Schließen">×</button></div>`
 };
 
 /* ---------- Start ---------- */
 let wakeLock = null;
-async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {} }
+async function keepAwake() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+      });
+    }
+  } catch (e) {}
+}
 
 window.addEventListener('DOMContentLoaded', async () => {
   if (!DEMO || UEBUNG) Object.assign(IMG, await IDB.all());
   if (S.user && !S.user.status) S.user = null;
   if (D && !Array.isArray(D.hinweise)) D.hinweise = [];
-  try { history.replaceState({ page: null }, ''); } catch (e) {}
+  try {
+    history.replaceState({ page: null }, '');
+  } catch (e) {}
   if (UEBUNG && !S.user) {
-    try { const r = await api({ aktion: 'anmelden', name: uebungDaten().name, pin: '0000' }, true); if (r.ok) return angemeldet(r.benutzer); } catch (e) {}
+    try {
+      const r = await api({ aktion: 'anmelden', name: uebungDaten().name, pin: '0000' }, true);
+      if (r.ok) return angemeldet(r.benutzer);
+    } catch (e) {}
   }
   render();
   if (S.user || S.queue.length) sync();
   // Abgleich: Leitungen öfter (Hinweise), wer nur kassiert seltener; Bons gehen trotzdem sofort raus
-  const every = () => { const b = Math.max(20, (E().abgleich_sekunden || 60)); return (rang() >= 2 && D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000; };
-  (function loop() { setTimeout(() => { if (!document.hidden) sync(); loop(); }, every()); })();
-  window.addEventListener('online', () => { net.ok = null; sync(); });
-  window.addEventListener('offline', () => { net.ok = false; paintChip(); });
+  const every = () => {
+    const b = Math.max(20, E().abgleich_sekunden || 60);
+    return (rang() >= 2 && D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000;
+  };
+  (function loop() {
+    setTimeout(() => {
+      if (!document.hidden) sync();
+      loop();
+    }, every());
+  })();
+  window.addEventListener('online', () => {
+    net.ok = null;
+    sync();
+  });
+  window.addEventListener('offline', () => {
+    net.ok = false;
+    paintChip();
+  });
   window.addEventListener('popstate', e => {
-    if (app.querySelector('[data-ungesp]')) { app.querySelector('[data-ungesp]').remove(); try { history.pushState({ page: ui.page }, ''); } catch (x) {} return; }
-    if (ui.drawer) { ui.drawer = false; return drawerUmschalten(); }
-    if (ui.overlay) { ui.overlay = null; return render(); }
+    if (app.querySelector('[data-ungesp]')) {
+      app.querySelector('[data-ungesp]').remove();
+      try {
+        history.pushState({ page: ui.page }, '');
+      } catch (x) {}
+      return;
+    }
+    if (ui.drawer) {
+      ui.drawer = false;
+      return drawerUmschalten();
+    }
+    if (ui.overlay) {
+      ui.overlay = null;
+      return render();
+    }
     const p = e.state && e.state.page;
-    const weiter = () => { ui.page = p && P[p] ? p : null; render(); };
-    if (ungespeichert()) { try { history.pushState({ page: ui.page }, ''); } catch (x) {} return verlassen(weiter); }
+    const weiter = () => {
+      ui.page = p && P[p] ? p : null;
+      render();
+    };
+    if (ungespeichert()) {
+      try {
+        history.pushState({ page: ui.page }, '');
+      } catch (x) {}
+      return verlassen(weiter);
+    }
     weiter();
   });
   let breit = dock();
-  window.addEventListener('resize', () => { if (dock() !== breit) { breit = dock(); const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) render(); } });
-  try { if (navigator.storage && navigator.storage.persist && !DEMO) navigator.storage.persist(); } catch (e) {}
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { keepAwake(); sync(); } });
+  window.addEventListener('resize', () => {
+    if (dock() !== breit) {
+      breit = dock();
+      const a = document.activeElement;
+      if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) render();
+    }
+  });
+  try {
+    if (navigator.storage && navigator.storage.persist && !DEMO) navigator.storage.persist();
+  } catch (e) {}
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      keepAwake();
+      sync();
+    }
+  });
   keepAwake();
-  if ('serviceWorker' in navigator && !DEMO) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+  if ('serviceWorker' in navigator && !DEMO) {
+    try {
+      navigator.serviceWorker.register('sw.js');
+    } catch (e) {}
+  }
 });

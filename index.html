@@ -478,10 +478,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .vorschau .bar { padding: 8px 0 0; background: none; }
   .vorschau .bar .btn { display: grid; place-items: center; }
   /* Kasse: Rückgeld, letzter Bon */
-  .rgeld { display: block; width: 100%; margin: 0 0 10px; border: 2px solid var(--green); background: var(--green-soft); color: var(--green-dark); border-radius: 16px; padding: 8px 12px; text-align: center; animation: fade .15s ease-out; }
-  .rgeld small { display: block; font-weight: 800; font-size: 14px; }
-  .rgeld b { font-family: var(--font-display); font-size: 44px; font-weight: 600; line-height: 1.1; }
-  .rgeld.aus { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }
   .lastbon { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px; background: var(--surface); border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); font-weight: 700; }
   .lastbon .mini-btn { margin: 0; }
   .lastbon + .bar { border-top: 0; padding-top: 4px; }
@@ -570,8 +566,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   /* Kasse: Suche, Service */
   .suchzeile { display: flex; gap: 8px; align-items: center; }
   .suchzeile .search { flex: 1; min-width: 0; }
-  .unscharf { border: 0; background: none; color: var(--muted); font-size: 20px; font-weight: 800; width: 34px; height: 34px; border-radius: 8px; padding: 0; flex: none; }
-  .unscharf[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue); }
   .servicebtn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 7px 10px; font-size: 13px; font-weight: 800; }
   .servicebtn svg { width: 16px; height: 16px; }
   .servicebtn[aria-pressed="true"] { background: #C8463D; color: #fff; border-color: transparent; }
@@ -612,6 +606,85 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .tourbox p { margin: 0; font-size: 16.5px; line-height: 1.35; }
   .tourbox small { color: var(--muted); font-weight: 800; }
   .tourbox b { font-family: var(--font-display); font-size: 22px; }
+
+  /* 2.8 Abschnitt 2–4 */
+  .crop { position: relative; width: 100%; overflow: hidden; background: #111; border-radius: 12px; touch-action: none; cursor: grab; }
+  .crop img { position: absolute; left: 0; top: 0; max-width: none; user-select: none; -webkit-user-drag: none; transform-origin: 0 0; }
+  #crop-z { width: 100%; margin-top: 12px; accent-color: var(--green); }
+  .vergleich { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .vergleich > div { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+  .vergleich small { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .vergleich img, .vergleich .ph { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--bg); display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+  .vergleich .pfeil { font-size: 20px; color: var(--muted); }
+  .vergleich .vpreis { flex-basis: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
+  .acts .btn svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+  .barrow { display: grid; grid-template-columns: minmax(0, 38%) 1fr auto; gap: 8px; align-items: center; padding: 5px 0; font-size: 14.5px; }
+  .barrow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bv { height: 12px; background: var(--bg); border-radius: 6px; overflow: hidden; }
+  .bv span { display: block; height: 100%; background: var(--green); border-radius: 6px; }
+  #aw-m { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 16px; background: var(--surface); color: var(--ink); }
+  .nurdruck { display: none; }
+  .druck { display: flex; flex-direction: column; gap: 8px; }
+  @media print {
+    .top, .drawer, .pbar, .phead, #aw-m, .chips, .banner, .frleiste, .toast { display: none !important; }
+    .nurdruck { display: block; margin: 0 0 8px; font-size: 20px; }
+    #app, .page, .pbody { height: auto !important; overflow: visible !important; max-width: none; }
+    .bv span { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+  /* kleine Bewegungen */
+  .page.rein { animation: rein .18s ease-out; }
+  @keyframes rein { from { opacity: 0; transform: translateX(14px); } }
+  .tile { transition: transform .08s ease-out; }
+  .tile:active { transform: scale(.96); }
+  .bar .sum b.hupf { animation: hupf .25s ease-out; display: inline-block; }
+  @keyframes hupf { 40% { transform: scale(1.12); } }
+  .rgkarte { animation: pop .18s ease-out; }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+  .skelett { display: flex; flex-direction: column; gap: 10px; }
+  .skelett span { height: 54px; border-radius: 14px; background: linear-gradient(90deg, var(--line) 25%, #F4F6F2 50%, var(--line) 75%); background-size: 200% 100%; animation: schimmer 1.2s linear infinite; opacity: .7; }
+  .skelett span:nth-child(2) { height: 40px; width: 85%; } .skelett span:nth-child(3) { height: 40px; width: 65%; }
+  @keyframes schimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  #app.ruhig *, #app.ruhig *::before, #app.ruhig *::after { animation: none !important; transition: none !important; }
+  @media (prefers-reduced-motion: reduce) { #app * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+  /* 2.8 */
+  .search { position: relative; }
+  .search .qx { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 999px; background: var(--bg); color: var(--ink); display: grid; place-items: center; padding: 0; }
+  .search .qx svg { width: 20px; height: 20px; }
+  .search input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+  .search input { padding-right: 44px; }
+  .sortiment { display: flex; flex-direction: column; gap: 4px; }
+  .sortiment small { margin-top: 6px; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .sorti { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 12px; font-size: 15px; text-align: left; color: var(--ink); }
+  .sorti.aus span:first-child { color: var(--muted); text-decoration: line-through; }
+  .schalter { width: 40px; height: 24px; border-radius: 999px; background: var(--line); position: relative; flex: none; transition: background .15s; }
+  .schalter::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .sorti[aria-pressed="true"] .schalter { background: var(--green); }
+  .sorti[aria-pressed="true"] .schalter::after { transform: translateX(16px); }
+  .fritteuse.n1 { grid-template-columns: 1fr; } .fritteuse.n2 { grid-template-columns: 1fr 1fr; } .fritteuse.n3 { grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 8px 14px; }
+  .fritteuse.n3 .frkorb b { font-size: 30px; } .fritteuse.n3 .frkorb .frname { font-size: 14px; }
+  .fritteuse.n1 .frkorb { aspect-ratio: 16 / 9; }
+  .frkorb .frzul { font-size: 11.5px; color: #DDE3DC; min-height: 15px; }
+  .frpm { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; }
+  .frpm button { border: 0; border-radius: 8px; background: #5C6A60; color: #fff; font-weight: 800; font-size: 13px; padding: 7px 0; }
+  .frpm button:disabled { opacity: .35; }
+  .frzaehler { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; width: 100%; background: #fff; border-radius: 10px; overflow: hidden; }
+  .frzaehler button { border: 0; background: none; font-size: 22px; font-weight: 800; height: 42px; color: #17231A; }
+  .frzaehler span { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
+  .frzaehler b { font-size: 20px; } .frzaehler small { font-size: 10.5px; color: #5F6B62; }
+  .stepper { display: flex; align-items: center; gap: 14px; }
+  .stepper button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 22px; font-weight: 800; color: var(--ink); }
+  .stepper button:disabled { opacity: .35; }
+  .stepper b { font-size: 22px; min-width: 24px; text-align: center; }
+  .frrow { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 8px; }
+  .frrow input { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 16px; background: var(--surface); color: var(--ink); }
+  .frzeitbtn { border: 2px solid var(--blue); color: var(--blue); background: var(--surface); border-radius: 10px; font-size: 18px; font-weight: 800; }
+  .zeitrad { position: relative; display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+  .zeitrad > small { text-align: center; font-weight: 800; color: var(--muted); font-size: 12px; }
+  .zrcol { height: 220px; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); }
+  .zrcol::-webkit-scrollbar { display: none; }
+  .zrz { height: 44px; display: grid; place-items: center; font-size: 26px; font-weight: 700; scroll-snap-align: center; font-variant-numeric: tabular-nums; }
+  .zrmarke { position: absolute; left: 0; right: 0; top: calc(18px + 88px); height: 44px; border-top: 2px solid var(--blue); border-bottom: 2px solid var(--blue); pointer-events: none; }
 
   /* 2.7.1 Fritteuse */
   .fritteuse { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #3B463E; border-radius: 18px; padding: 14px 12px 18px; box-shadow: inset 0 -6px 0 #2A332D; }
