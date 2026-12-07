@@ -4,8 +4,8 @@ const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', year
 const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true); const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '2.8', 'Version 2.8');
-const neu = (name, rolle) => { const t = A(F, { aktion: 'einladung_erstellen', name }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); A(F, { aktion: 'hinweis_aktion', typ: 'registrierung', id: x.benutzer.benutzer_id, aktion2: 'ja' }); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
+ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
+const neu = (name, rolle) => { const t = A(F, { aktion: 'einladung_erstellen', name }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
 const M = neu('Mara', 'Marktleitung'), S = neu('Sina', 'Standleitung'), H = neu('Hugo'), H2 = neu('Hanna');
 const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM Test', datum_von: heute, datum_bis: heute } }).markt_id;
 const SID = A(M, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'Café', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] } }).stand_id;
@@ -27,9 +27,9 @@ ok(call({ aktion: 'anmelden', name: 'Hugo Klein', pin: '1111', geraet_id: 'gHugo
 ok(store['Protokoll'].slice(1).some(z => /Hugo → Hugo Klein/.test(z[3])), 'Im Änderungslog');
 
 // --- schon erledigt ---
-const t2 = A(F, { aktion: 'einladung_erstellen', name: 'Paul' }).token; const xp = call({ aktion: 'registrieren', token: t2, pin: '1111', geraet_id: 'gPaul' }, true);
-A(F, { aktion: 'hinweis_aktion', typ: 'registrierung', id: xp.benutzer.benutzer_id, aktion2: 'ja' });
-r = q(M, 'e1', 'Aktion', { aktion: 'hinweis_aktion', typ: 'registrierung', id: xp.benutzer.benutzer_id, aktion2: 'ja' });
+A(H2, { aktion: 'schicht_speichern', schicht: { schicht_id: 'sv1', stand_id: SID, datum: heute, von: '18:00', bis: '19:00', aufgabe: 'Kasse' } });
+A(S, { aktion: 'hinweis_aktion', typ: 'schicht', id: 'sv1', aktion2: 'ja' });
+r = q(S, 'e1', 'Aktion', { aktion: 'hinweis_aktion', typ: 'schicht', id: 'sv1', aktion2: 'ja' });
 ok(r.erledigt.includes('e1') && !r.fehler.length, 'Schon bestätigt: kein Fehler');
 
 // --- persönlicher Datenstand ---
@@ -83,5 +83,3 @@ r = q(H, 'f1', 'Aktion', { aktion: 'produkt_speichern', produkt: { name: 'X', ka
 ok(r.fehler.length === 1 && nachrichtenAn(H).length === nM + 1 && /Nicht gespeichert: Produkt X/.test(nachrichtenAn(H).at(-1)[col('Nachrichten', 'titel')]), 'Abgelehnt: Nachricht an die Glocke');
 
 // --- direkte Aufrufe: Anfrage-ID ---
-const c1 = A(S, { aktion: 'code_erzeugen', stand_id: SID, anfrage_id: 'abc123' }), c2 = A(S, { aktion: 'code_erzeugen', stand_id: SID, anfrage_id: 'abc123' }), c3 = A(S, { aktion: 'code_erzeugen', stand_id: SID, anfrage_id: 'xyz' });
-ok(c1.code === c2.code && c3.code !== c1.code, 'Code: Wiederholung liefert denselben Code');

@@ -111,10 +111,6 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; text
 .del { width: 36px; height: 36px; border-radius: 10px; border: 0; background: var(--danger-soft); color: var(--danger); display: grid; place-items: center; flex: none; }
 .del svg { width: 18px; height: 18px; }
 .line .ls { min-width: 64px; }
-.codebox { border: 2px dashed var(--green); border-radius: 16px; padding: 16px; text-align: center; display: flex; flex-direction: column; gap: 4px; background: var(--green-soft); }
-.codebox small { font-weight: 700; color: var(--green-dark); }
-.codebox b { font-family: var(--font-display); font-size: 48px; font-weight: 600; letter-spacing: .08em; color: var(--green-dark); }
-.codein { font-family: var(--font-display); font-size: 32px !important; letter-spacing: .2em; text-align: center; }
 .due { text-align: center; padding: 4px 0; }
 .due small { color: var(--muted); font-weight: 700; display: block; }
 .due b { font-family: var(--font-display); font-size: 44px; font-weight: 600; }

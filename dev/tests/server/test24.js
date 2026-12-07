@@ -5,9 +5,9 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true); const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
 call({ aktion: 'ping' });
 ok(store['Zuständigkeiten'].slice(1).filter(z => z[3] === 'JA').length >= 3, 'Migration: Verantwortliche für alte Stände/Markt gesetzt');
-const neu = (name, rolle) => { const t = A(F, { aktion: 'einladung_erstellen', name }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); A(F, { aktion: 'hinweis_aktion', typ: 'registrierung', id: x.benutzer.benutzer_id, aktion2: 'ja' }); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
+const neu = (name, rolle) => { const t = A(F, { aktion: 'einladung_erstellen', name }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
 const M = neu('Maria', 'Marktleitung'), M2 = neu('Max', 'Marktleitung'), S = neu('Sven', 'Standleitung'), S2 = neu('Sara', 'Standleitung'), H = neu('Hans');
-ok(A(S, { aktion: 'stammdaten' }, false).nachrichten.some(n => n.titel === 'Neue Rolle: Standleitung'), 'Nachricht bei Rollenänderung');
+ok(A(S, { aktion: 'stammdaten' }, false).nachrichten.some(n => n.titel === 'Neue Rechte: Standleitung'), 'Nachricht bei Rollenänderung');
 // markt + stand: creator verantwortlich
 const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM Eberbach', datum_von: heute, datum_bis: heute } }).markt_id;
 ok(!A(M2, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'X' } }).ok, 'Andere Marktleitung legt keinen Stand im fremden Markt an');
@@ -68,17 +68,12 @@ A(LE, { aktion: 'hinweis_aktion', typ: 'produktaenderung', id: 'P001', aktion2: 
 ok(A(H, { aktion: 'stammdaten' }, false).produkte.find(p => p.produkt_id === 'P001').beschreibung === 'Neu!', 'nach Bestätigung übernommen');
 r = A(LE, { aktion: 'produkt_speichern', produkt: { produkt_id: 'P001', beschreibung: 'Direkt' } }); ok(r.ok && !r.vorschlag, 'Produktverantwortliche ändert direkt');
 ok(!A(LE, { aktion: 'produkt_speichern', produkt: { produkt_id: 'P001', beschreibung: 'Direkt', name: 'Anders', preis: 1 } }).vorschlag && store['Produkte'].find(z => z[0] === 'P001')[1] === 'Holzstern groß', 'Name/Preis nur Marktleitung');
-// Zugangsanfrage
-r = A(H, { aktion: 'schicht_speichern', schicht: { schicht_id: 'za1', stand_id: SID, datum: heute, von: '11:00', bis: '14:00', aufgabe: 'Kasse', anfrage: true } }); ok(r.ok, 'Zugangsanfrage');
-h = A(M, { aktion: 'hinweise' }, false).hinweise.find(x => x.id === 'za1'); ok(h && /Zugangsanfrage/.test(h.text), 'Hinweis Zugangsanfrage');
-A(M, { aktion: 'hinweis_aktion', typ: 'schicht', id: 'za1', aktion2: 'ja' });
-ok(A(H, { aktion: 'stammdaten' }, false).zugang[SID] === heute, 'Zugang über bestätigte Anfrage');
-ok(A(H, { aktion: 'stammdaten' }, false).nachrichten.some(n => n.titel === 'Zugang bestätigt'), 'Nachricht Zugang bestätigt');
 // Fremde Hinweise nur für Admin
 ok(!A(M2, { aktion: 'hinweise' }, false).hinweise.some(x => x.fremd), 'Marktleitung bekommt keine fremden');
 // löschen
-const T = neu('Tom'); r = A(M, { aktion: 'benutzer_loeschen', ziel_id: T.benutzer_id }); ok(r.geloescht, 'Unbenutzte Person gelöscht');
-r = A(M, { aktion: 'benutzer_loeschen', ziel_id: H.benutzer_id }); ok(r.entfernt, 'Benutzte Person entfernt');
+const T = neu('Tom'); ok(!A(M, { aktion: 'benutzer_loeschen', ziel_id: T.benutzer_id }).ok, 'Löschen nur Admin'); r = A(F, { aktion: 'benutzer_loeschen', ziel_id: T.benutzer_id }); ok(r.geloescht, 'Unbenutzte Person gelöscht');
+A(M, { aktion: 'schicht_speichern', schicht: { stand_id: SID, datum: heute, von: '11:00', bis: '14:00', aufgabe: 'Kasse', benutzer_id: H.benutzer_id } });
+r = A(F, { aktion: 'benutzer_loeschen', ziel_id: H.benutzer_id }); ok(r.entfernt, 'Benutzte Person entfernt');
 ok(!A(F, { aktion: 'benutzer_liste' }, false).benutzer.some(b => b.name === 'Hans'), 'Entfernte ausgeblendet');
 ok(!A(M, { aktion: 'benutzer_loeschen', ziel_id: M2.benutzer_id }).ok, 'Marktleitung löscht keine Marktleitung');
 const bl = A(F, { aktion: 'benutzer_liste' }, false).benutzer.find(b => b.name === 'Sven'); ok(bl.zust.length && 'loeschbar' in bl, 'Liste mit Zuständigkeiten');

@@ -1,13 +1,13 @@
 /* Service Worker: hält die App-Dateien für den Offline-Betrieb bereit.
    Mit Netz wird immer zuerst die aktuelle Version geholt, ohne Netz die gespeicherte. */
-const CACHE = 'kasse-v2.8';
+const CACHE = 'kasse-v3.0';
 const DATEIEN = ['./', 'index.html', 'app.js', 'seiten.js', 'verwaltung.js', 'fritteuse.js', 'config.js', 'demo-daten.js', 'demo-server.js', 'demo-gs.js', 'manifest.webmanifest', 'logo.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k.indexOf(CACHE.replace(/[\d.]+$/, '')) === 0).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const req = e.request;

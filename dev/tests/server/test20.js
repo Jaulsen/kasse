@@ -9,7 +9,7 @@ const jetzt = Date.now();
 
 // migration on first request
 let r = call({ aktion: 'ping' });
-ok(r.version === '2.8' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2, 'Migration: Märkte→Stände, neue Märkte, Spalten umbenannt');
+ok(r.version === '3.0-vorschau' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2, 'Migration: Märkte→Stände, neue Märkte, Spalten umbenannt');
 ok(store['Stände'].slice(1).every(r => r[col('Stände', 'markt_id')] === 'MK001') && store['Märkte'][1][0] === 'MK001', 'Stände dem übernommenen Markt zugeordnet');
 ok(/^2026-11-28 10:00-20:00; 2026-11-29 10:00-20:00$/.test(store['Stände'][1][col('Stände', 'standzeiten')]), 'Standzeiten aus Datum erzeugt');
 
@@ -23,12 +23,10 @@ ok(call({ aktion: 'stammdaten', benutzer_id: 'xyz', geraet_id: 'g' }).abgemeldet
 const einladen = (name, von) => call(Object.assign({ aktion: 'einladung_erstellen', name }, von), true).token;
 const reg = (token, pin, g) => call({ aktion: 'registrieren', token, pin, geraet_id: g }, true);
 let tM = einladen('Maria', F); ok(call({ aktion: 'einladung_info', token: tM }).name === 'Maria', 'Einladung zeigt Namen');
-r = reg(tM, '2222', 'gM'); ok(r.ok && r.benutzer.status === 'wartet', 'Registrierung wartet');
+r = reg(tM, '2222', 'gM'); ok(r.ok && r.benutzer.status === 'aktiv', 'Registrierung sofort aktiv');
 const M = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gM' };
 ok(!reg(tM, '2222', 'gM2').ok, 'Einladung nur einmal');
-ok(call(Object.assign({ aktion: 'stammdaten' }, M)).benutzer.status === 'wartet' && !call(Object.assign({ aktion: 'stammdaten' }, M)).produkte, 'Wartend: keine Daten');
-let hw = call(Object.assign({ aktion: 'hinweise' }, F)); ok(hw.hinweise.some(h => h.typ === 'registrierung' && h.titel === 'Maria'), 'Admin sieht Registrierung');
-ok(call(Object.assign({ aktion: 'hinweis_aktion', typ: 'registrierung', id: M.benutzer_id, aktion2: 'ja' }, F), true).ok, 'freigegeben');
+ok(!call(Object.assign({ aktion: 'hinweise' }, F)).hinweise.some(h => h.typ === 'registrierung'), 'Keine Freigabe nötig');
 ok(call(Object.assign({ aktion: 'benutzer_aendern', ziel_id: M.benutzer_id, rolle: 'Marktleitung' }, F), true).ok, 'Admin macht Maria zur Marktleitung');
 // Maria creates market + stand, assigns Sven later
 r = call(Object.assign({ aktion: 'markt_speichern', markt: { name: 'WM Eberbach', ort: 'Eberbach', datum_von: heute, datum_bis: heute } }, M), true); ok(r.ok && r.markt_id === 'MK002', 'Marktleitung legt Markt an');
@@ -40,16 +38,12 @@ const S1 = r.stand_id;
 ok(!call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: 'MK001', name: 'X' } }, M), true).ok, 'Marktleitung nicht für fremden Markt');
 // Sven Standleitung
 let tS = einladen('Sven', M); r = reg(tS, '3333', 'gS'); const SV = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gS' };
-call(Object.assign({ aktion: 'hinweis_aktion', typ: 'registrierung', id: SV.benutzer_id, aktion2: 'ja' }, M), true);
 ok(call(Object.assign({ aktion: 'benutzer_aendern', ziel_id: SV.benutzer_id, rolle: 'Standleitung' }, M), true).ok, 'Marktleitung vergibt Standleitung');
 ok(!call(Object.assign({ aktion: 'benutzer_aendern', ziel_id: SV.benutzer_id, rolle: 'Admin' }, M), true).ok, 'Marktleitung darf keine Admins');
-ok(!call(Object.assign({ aktion: 'code_erzeugen', stand_id: S1 }, SV), true).ok, 'Standleitung ohne Zuständigkeit: kein Code');
 ok(call(Object.assign({ aktion: 'zustaendigkeit', art: 'stand', ref_id: S1, ziel_id: SV.benutzer_id, an: true }, M), true).ok, 'Sven dem Stand zugeordnet');
 let st = call(Object.assign({ aktion: 'stammdaten' }, SV)); ok(st.rechte.staende.join() === S1 && st.staende.some(s => s.stand_id === S1), 'Rechte nur für eigenen Stand');
 // Hans helper via Sven invite
 let tH = einladen('Hans', SV); r = reg(tH, '4444', 'gH'); const HA = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gH' };
-ok(call(Object.assign({ aktion: 'hinweise' }, SV)).hinweise.some(h => h.titel === 'Hans'), 'Sven sieht seine Einladung');
-call(Object.assign({ aktion: 'hinweis_aktion', typ: 'registrierung', id: HA.benutzer_id, aktion2: 'ja' }, SV), true);
 ok(!call({ aktion: 'stammdaten', benutzer_id: HA.benutzer_id, geraet_id: 'anders' }).ok, 'falsches Gerät abgewiesen');
 // schedule: placeholder "Lena", helper proposal, Hans planned now
 ok(call(Object.assign({ aktion: 'schicht_speichern', schicht: { stand_id: S1, datum: heute, von, bis, aufgabe: 'Kasse', benutzer_id: HA.benutzer_id } }, SV), true).ok, 'Schicht geplant');
@@ -94,12 +88,7 @@ call(Object.assign({ aktion: 'hinweis_aktion', typ: 'ausverkauft', id: ha.id, ak
 ok(!call(Object.assign({ aktion: 'stammdaten' }, HA)).verfuegbarkeit.some(v => v.produkt_id === 'P002'), 'Leitung setzt zurück');
 // storno by leitung of other's bon
 r = call({ aktion: 'sync', geraet_id: SV.geraet_id, eintraege: [{ id: 's1', typ: 'Storno', benutzer_id: SV.benutzer_id, data: { bon_id: 'B1' } }] }, true); ok(r.erledigt.length === 1, 'Standleitung storniert Bon am Stand');
-// codes still work
-r = call(Object.assign({ aktion: 'code_erzeugen', stand_id: S1 }, SV), true); const code = r.code;
 let tP = einladen('Paul', SV); r = reg(tP, '6666', 'gP'); const PA = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gP' };
-call(Object.assign({ aktion: 'hinweis_aktion', typ: 'registrierung', id: PA.benutzer_id, aktion2: 'ja' }, SV), true);
-ok(call(Object.assign({ aktion: 'code_einloesen', code, stand_id: S1 }, PA), true).ok && call(Object.assign({ aktion: 'stammdaten' }, PA)).zugang[S1], 'Code-Zugang');
-ok(call(Object.assign({ aktion: 'personal', stand_id: S1 }, SV)).codes[0].eingeloest_name === 'Paul', 'Personal zeigt Paul');
 // struktur
 st = call(Object.assign({ aktion: 'struktur' }, SV)); ok(st.staende.length === 1 && st.maerkte.length === 1, 'Struktur: Standleitung sieht nur eigenes');
 st = call(Object.assign({ aktion: 'struktur' }, F)); ok(st.maerkte.length === 2 && st.personen.length >= 3, 'Struktur: Admin sieht alles');

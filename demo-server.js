@@ -1,20 +1,26 @@
 /* Demo-Modus: die echte Schnittstelle (Code.gs) läuft im Browser auf einem nachgebildeten Google Sheet. */
 (function () {
-  const UE = (() => { try { return /[?&]uebung=1/.test(location.search) ? JSON.parse(sessionStorage.getItem('wmk-uebung')) : null; } catch (e) { return null; } })();
-  const KEY = UE ? 'wmk-ueb-sheet' : 'wmk-demo-sheet-v25';
+  const VORSCHAU = !!(window.KASSE_CONFIG && window.KASSE_CONFIG.VORSCHAU);
+  const UE = (() => { try { return VORSCHAU ? JSON.parse(localStorage.getItem('wmk3-uebung')) : /[?&]uebung=1/.test(location.search) ? JSON.parse(sessionStorage.getItem('wmk-uebung')) : null; } catch (e) { return null; } })();
+  const KEY = VORSCHAU ? 'wmk3-ueb-sheet' : UE ? 'wmk-ueb-sheet' : 'wmk-demo-sheet-v25';
   const iso = d => new Date(d).toLocaleDateString('sv-SE');
   const heute = iso(Date.now()), morgen = iso(Date.now() + 864e5);
   const fmt = (d, o) => new Intl.DateTimeFormat('de-DE', Object.assign({ timeZone: 'Europe/Berlin' }, o)).format(d);
 
-  /* Übungsmodus: echte Produkte, ein Übungsmarkt, Beispielpersonen */
+  /* Übungsmodus: echte Produkte (sonst Beispielprodukte), ein Übungsmarkt, Beispielpersonen */
   function seedUebung() {
-    const rollen = ['Helfer', 'Standleitung', 'Marktleitung', 'Admin'], rolle = rollen[Math.max(0, Math.min(3, (UE.rang || 1) - 1))];
+    const rollen = ['Helfer', 'Standleitung', 'Marktleitung', 'Admin'];
+    const rang = Math.max(1, rollen.indexOf(UE.rolle) + 1), rolle = rollen[rang - 1];
+    if (!(UE.produkte || []).length && window.KASSE_DEMO) {
+      UE.produkte = window.KASSE_DEMO.stammdaten.produkte;
+      UE.kategorien = window.KASSE_DEMO.stammdaten.kategorien;
+    }
     const zeit = heute + ' 08:00-22:00; ' + morgen + ' 10:00-20:00';
     const z = [['art', 'ref_id', 'benutzer_id', 'verantwortlich', 'erstellt_von', 'erstellt_am'], ['stand', 'S002', 'u-max', 'JA', '', new Date()]];
-    if (UE.rang >= 2) z.push(['stand', 'S001', 'u-ich', 'JA', '', new Date()]);
-    if (UE.rang >= 3) z.push(['markt', 'MK001', 'u-ich', 'JA', '', new Date()]);
+    if (rang >= 2) z.push(['stand', 'S001', 'u-ich', 'JA', '', new Date()]);
+    if (rang >= 3) z.push(['markt', 'MK001', 'u-ich', 'JA', '', new Date()]);
     return {
-      'Einstellungen': [['schluessel', 'wert', 'erklaerung'], ['app_titel', 'Weihnachtsmarkt-Kasse', ''], ['schnellbetraege', '0,5;1;2;5;10;20;50', ''], ['storno_anzahl', 2, ''], ['abgleich_sekunden', 60, ''], ['bilder_ordner_id', 'FB', ''], ['info_ordner_id', 'FI', ''], ['aufgaben', ['Standleitung'].concat((UE.aufgaben || []).filter(a => a !== 'Standleitung')).join(';') || 'Standleitung;Kasse', ''], ['schema', 25, '']],
+      'Einstellungen': [['schluessel', 'wert', 'erklaerung'], ['app_titel', 'Weihnachtsmarkt-Kasse', ''], ['schnellbetraege', '0,5;1;2;5;10;20;50', ''], ['storno_anzahl', 2, ''], ['abgleich_sekunden', 60, ''], ['bilder_ordner_id', 'FB', ''], ['info_ordner_id', 'FI', ''], ['aufgaben', (UE.aufgaben || []).length ? ['Standleitung'].concat(UE.aufgaben.filter(a => a !== 'Standleitung')).join(';') : 'Standleitung;Kasse;Waffeln;Punsch;Fritteuse', ''], ['schema', 25, '']],
       'Kategorien': [['kategorie', 'sortierung', 'farbe', 'preis_je_markt', 'notiz']].concat((UE.kategorien || []).map(k => [k.kategorie, k.sortierung, k.farbe, 'NEIN', ''])),
       'Produkte': [['produkt_id', 'name', 'kategorie', 'preis', 'bild', 'sortierung', 'aktiv', 'beschreibung', 'info_dateien', 'vorgeschlagen_von', 'notiz', 'pfand_id', 'suchbegriffe']]
         .concat((UE.produkte || []).map(p => [p.produkt_id, p.name, p.kategorie, p.preis / 100, p.bild || '', p.sortierung, 'JA', p.beschreibung || '', '', '', '', p.pfand_id || '', p.suchbegriffe || ''])),
@@ -22,10 +28,10 @@
       'Märkte': [['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'archiviert', 'notiz', 'gruppe_id'], ['MK001', 'Übungsmarkt', '', heute, morgen, 'NEIN', '', 'G001']],
       'Stände': [['stand_id', 'markt_id', 'name', 'kategorien', 'standzeiten', 'archiviert', 'notiz'], ['S001', 'MK001', 'Übungsstand', 'ALLE', zeit, 'NEIN', ''], ['S002', 'MK001', 'Zweiter Stand', 'ALLE', zeit, 'NEIN', '']],
       'Benutzer': [['benutzer_id', 'name', 'registriert_am', 'geraet_id', 'rolle', 'aktiv', 'pin_hash', 'pin_fehler', 'pin_gesperrt_bis', 'eingeladen_von', 'entfernt', 'gruppe_id'],
-        ['u-ich', UE.name || 'Ich', new Date(), '', rolle, 'JA', '', 0, '', '', '', 'G001'], ['u-lena', 'Lena', new Date(), '', 'Helfer', 'JA', '', 0, '', '', '', 'G001'], ['u-max', 'Max', new Date(), '', 'Standleitung', 'JA', '', 0, '', '', '', 'G001'], ['u-tom', 'Tom', new Date(), 'x', 'Helfer', 'WARTET', '', 0, '', 'u-ich', '', 'G001'], ['u-zen', 'Zentrale', new Date(), 'x', 'Admin', 'JA', '', 0, '', '', '', 'G001']],
+        ['u-ich', UE.name || 'Ich', new Date(), '', rolle, 'JA', '', 0, '', '', '', 'G001'], ['u-lena', 'Lena', new Date(), '', 'Helfer', 'JA', '', 0, '', '', '', 'G001'], ['u-max', 'Max', new Date(), '', 'Standleitung', 'JA', '', 0, '', '', '', 'G001'], ['u-tom', 'Tom', '', '', 'Helfer', 'EINGELADEN', '', 0, '', 'u-ich', '', 'G001'], ['u-zen', 'Zentrale', new Date(), 'x', 'Admin', 'JA', '', 0, '', '', '', 'G001']],
       'Zuständigkeiten': z,
       'Schichten': [['schicht_id', 'stand_id', 'datum', 'von', 'bis', 'aufgabe', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
-        ['ue1', 'S001', heute, '08:00', '22:00', 'Kasse', 'u-ich', '', 'geplant', ''], ['ue2', 'S001', heute, '10:00', '16:00', 'Kasse', 'u-lena', '', 'geplant', ''],
+        ['ue1', 'S001', heute, '08:00', '22:00', 'Kasse', 'u-ich', '', 'geplant', ''], ['ue5', 'S002', heute, '08:00', '22:00', 'Kasse', 'u-ich', '', 'geplant', ''], ['ue2', 'S001', heute, '10:00', '16:00', 'Kasse', 'u-lena', '', 'geplant', ''],
         ['ue3', 'S001', heute, '16:00', '20:00', 'Kasse', '', 'Paul', 'geplant', ''], ['ue4', 'S002', heute, '16:00', '20:00', 'Kasse', 'u-lena', '', 'vorgeschlagen', '']]
     };
   }
@@ -42,7 +48,7 @@
       'Märkte': [['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'archiviert', 'notiz', 'gruppe_id'], ['MK001', 'WM Musterstadt', 'Marktplatz', heute, morgen, 'NEIN', '', 'G001'], ['MK002', 'Adventsbasar', 'Gemeindehaus', morgen, morgen, 'NEIN', '', 'G002']],
       'Stände': [['stand_id', 'markt_id', 'name', 'kategorien', 'standzeiten', 'archiviert', 'notiz'], ['S001', 'MK001', 'Holzstand', 'Holzwerk;Deko', zeit, 'NEIN', ''], ['S002', 'MK001', 'Café', 'Gebäck;Getränke;Pfand', zeit, 'NEIN', ''], ['S003', 'MK002', 'Basar', 'ALLE', morgen + ' 14:00-18:00', 'NEIN', '']],
       'Benutzer': [['benutzer_id', 'name', 'registriert_am', 'geraet_id', 'rolle', 'aktiv', 'pin_hash', 'pin_fehler', 'pin_gesperrt_bis', 'eingeladen_von', 'entfernt', 'gruppe_id'],
-        ['u-fritz', 'Fritz', new Date(), '', 'Admin', 'JA', '', 0, '', '', '', 'G001'], ['u-anna', 'Anna', new Date(), '', 'Standleitung', 'JA', '', 0, '', '', '', 'G001'], ['u-ben', 'Ben', new Date(), '', 'Helfer', 'JA', '', 0, '', '', '', 'G001'], ['u-tom', 'Tom', new Date(), 'x', 'Helfer', 'WARTET', '', 0, '', 'u-anna', '', 'G001']],
+        ['u-fritz', 'Fritz', new Date(), '', 'Admin', 'JA', '', 0, '', '', '', 'G001'], ['u-anna', 'Anna', new Date(), '', 'Standleitung', 'JA', '', 0, '', '', '', 'G001'], ['u-ben', 'Ben', new Date(), '', 'Helfer', 'JA', '', 0, '', '', '', 'G001'], ['u-tom', 'Tom', '', '', 'Helfer', 'EINGELADEN', '', 0, '', 'u-anna', '', 'G001']],
       'Zuständigkeiten': [['art', 'ref_id', 'benutzer_id', 'erstellt_von', 'erstellt_am'], ['stand', 'S002', 'u-anna', '', new Date()]],
       'Schichten': [['schicht_id', 'stand_id', 'datum', 'von', 'bis', 'aufgabe', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
         ['sch1', 'S002', heute, '10:00', '14:00', 'Standleitung', 'u-anna', '', 'geplant', ''], ['sch2', 'S002', heute, '10:00', '16:00', 'Kasse', 'u-ben', '', 'geplant', ''],
@@ -149,10 +155,11 @@
       const t = store['Benutzer'], h = t[0];
       const row = t.find(r => r[0] === id); if (!row) return;
       row[h.indexOf('rolle')] = rolle;
+      if (h.indexOf('rechte') >= 0) row[h.indexOf('rechte')] = '';
       const z = store['Zuständigkeiten'];
       for (let i = z.length - 1; i > 0; i--) if (z[i][2] === id) z.splice(i, 1);
-      if (rolle === 'Standleitung') store['Stände'].slice(1).forEach(s => z.push(['stand', s[0], id, '', new Date()]));
-      if (rolle === 'Marktleitung') store['Märkte'].slice(1).forEach(m => z.push(['markt', m[0], id, '', new Date()]));
+      if (rolle === 'Standleitung') z.push(['stand', 'S001', id, 'JA', '', new Date()]);
+      if (rolle === 'Marktleitung') store['Märkte'].slice(1).forEach(m => z.push(['markt', m[0], id, 'JA', '', new Date()]));
       delete cacheMem.datenstand;
       persist();
     },

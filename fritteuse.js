@@ -2,7 +2,7 @@
    Aufruf: drei Finger nach links wischen. */
 
 /* ---------- Daten je Person auf diesem Gerät ---------- */
-const FR_KEY = () => 'wmk-fritte-' + (S.user ? S.user.benutzer_id : 'x');
+const FR_KEY = () => PRE + 'fritte-' + (S.user ? S.user.benutzer_id : 'x');
 const FR_TIMER = (name, sek) => ({ name, sek, bestellt: 0, lauf: null, zuletzt: null });
 const FR_STANDARD = () => ({ timer: [FR_TIMER('Pommes', 210), FR_TIMER('Kartoffelpuffer', 240)], ton: true, vib: true });
 let FR = null;

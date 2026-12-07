@@ -4,7 +4,6 @@ const heute = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', year
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true); const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
 const tok = call(Object.assign({ aktion: 'einladung_erstellen', name: 'Hans' }, F), true).token;
 r = call({ aktion: 'registrieren', token: tok, pin: '4444', geraet_id: 'gH' }, true); const H = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gH' };
-call(Object.assign({ aktion: 'hinweis_aktion', typ: 'registrierung', id: H.benutzer_id, aktion2: 'ja' }, F), true);
 let S1;
 const S1x = call(Object.assign({ aktion: 'markt_speichern', markt: { name: 'M' } }, F), true).markt_id; const S1b = call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: S1x, name: 'A', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] } }, F), true); S1 = S1b.stand_id;
 const aktion = (who, d, id) => call({ aktion: 'sync', geraet_id: who.geraet_id, eintraege: [{ id, typ: 'Aktion', benutzer_id: who.benutzer_id, data: d }] }, true);

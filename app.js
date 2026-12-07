@@ -1,23 +1,67 @@
-/* Weihnachtsmarkt-Kasse · App 2.6 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
+/* Weihnachtsmarkt-Kasse · App 3.0 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
 'use strict';
 
 const CFG = window.KASSE_CONFIG || {};
 const API = (CFG.API_URL || '').trim();
+/* Vorschau (Seitenversion): läuft immer im Übungsmodus, mit eigenen Speicherplätzen */
+const VORSCHAU = !!CFG.VORSCHAU;
+const PRE = VORSCHAU ? 'wmk3-' : 'wmk-';
 /* Übungsmodus: die App läuft komplett auf dem Gerät, nichts geht ins Sheet */
-const UEBUNG = (() => {
-  try {
-    return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung');
-  } catch (e) {
-    return false;
-  }
-})();
+const UEBUNG =
+  VORSCHAU ||
+  (() => {
+    try {
+      return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung');
+    } catch (e) {
+      return false;
+    }
+  })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = '2.8';
+const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
-const KEY_STATE = UEBUNG ? 'wmk-ueb' : 'wmk-v2',
-  KEY_DATA = UEBUNG ? 'wmk-ueb-stamm' : 'wmk-stamm-v2';
-const ROLLEN = { Helfer: 1, Standleitung: 2, Marktleitung: 3, Admin: 4 };
+const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
+  KEY_DATA = UEBUNG ? PRE + 'ueb-stamm' : 'wmk-stamm-v2';
+const ROLLEN = ['Helfer', 'Standleitung', 'Marktleitung', 'Admin'];
+/* Rechte zum Anpassen: [Schlüssel, Bezeichnung, Stufen (leer = an/aus)] */
+const RECHTE = [
+  ['kassieren', 'Kassieren'],
+  ['stand', 'Stand einrichten', [['alle', 'alle Stände']]],
+  [
+    'markt',
+    'Markt einrichten',
+    [
+      ['neu', 'Märkte anlegen'],
+      ['alle', 'alle Märkte']
+    ]
+  ],
+  ['plan', 'Personalplan'],
+  ['bons', 'Bons verwalten'],
+  ['auswertung', 'Auswertung'],
+  ['nachrichten', 'Nachrichten senden'],
+  ['einladen', 'Personen einladen'],
+  ['vergeben', 'Rechte vergeben'],
+  [
+    'produkte',
+    'Produkte',
+    [
+      ['vorschlagen', 'vorschlagen'],
+      ['verwalten', 'verwalten']
+    ]
+  ],
+  ['admin', 'Admin (Verein)']
+];
+const STUFEN = Object.fromEntries(RECHTE.filter(r => r[2]).map(r => [r[0], [''].concat(r[2].map(x => x[0]))]));
+const ALLES = { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, auswertung: true };
+/* Rollen sind Vorlagen (wie auf der Schnittstelle) */
+const VORLAGEN = {
+  Helfer: { kassieren: true },
+  Standleitung: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, produkte: 'vorschlagen' },
+  Marktleitung: Object.assign({}, ALLES, { produkte: 'verwalten', stand: 'alle', markt: 'neu' }),
+  Admin: Object.assign({}, ALLES, { admin: true, produkte: 'verwalten', stand: 'alle', markt: 'alle' })
+};
+/* a enthält höchstens die Rechte von b */
+const rechteTeil = (a, b) => RECHTE.every(([k]) => (STUFEN[k] ? STUFEN[k].indexOf(a[k] || '') <= STUFEN[k].indexOf(b[k] || '') : !a[k] || b[k]));
 
 /* ---------- Hilfen ---------- */
 function uid() {
@@ -43,7 +87,6 @@ const toMin = hm => {
   const p = String(hm || '').split(':');
   return Number(p[0]) * 60 + Number(p[1] || 0);
 };
-const fmtCode = c => String(c).slice(0, 3) + ' ' + String(c).slice(3);
 const initials = n =>
   n
     .replace(/\(.*?\)/g, '')
@@ -68,13 +111,13 @@ function lsSet(k, v) {
   }
 }
 
-const IDB = (() => {
+const idbOeffnen = name => {
   let dbp = null;
   const open = () =>
     dbp ||
     (dbp = new Promise((res, rej) => {
       try {
-        const r = indexedDB.open('wmk-dateien', 1);
+        const r = indexedDB.open(name, 1);
         r.onupgradeneeded = () => r.result.createObjectStore('d');
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
@@ -114,7 +157,8 @@ const IDB = (() => {
         )
         .catch(() => ({}))
   };
-})();
+};
+const IDB = idbOeffnen(PRE + 'dateien');
 const IMG = {};
 
 /* ---------- Zustand ---------- */
@@ -204,8 +248,11 @@ const standName = id => {
   return s ? s.name : '';
 };
 const role = () => (S.user && S.user.rolle) || 'Helfer';
-const rang = () => ROLLEN[role()] || 1;
+/* Eigene Rechte (Rolle als Vorlage, ggf. angepasst) */
+const R = () => (S.user && S.user.rechte) || {};
+const kann = k => !!R()[k];
 const leitet = (sid = S.stand_id) => !!(sid && D && D.rechte && D.rechte.staende.includes(sid));
+const planLeitet = sid => leitet(sid) && kann('plan');
 const eigeneHinweise = () => ((D && D.hinweise) || []).filter(h => !h.fremd);
 const fremdeHinweise = () => ((D && D.hinweise) || []).filter(h => h.fremd);
 const ungelesen = () => ((D && D.nachrichten) || []).filter(n => !n.gelesen);
@@ -238,22 +285,13 @@ function schichtJetzt(sid) {
       m <= toMin(s.bis) + pf
   );
 }
-/* Ohne Code und Schicht: nach Schichtende oder als Aushilfe weiter kassieren, jeder Bon geht zur Bestätigung */
-const gesperrt = sid => ((D && D.gesperrt) || []).includes(sid);
-function kassenModus(sid = S.stand_id) {
-  if (!sid || leitet(sid) || (S.zugang || {})[sid] === today() || schichtJetzt(sid) || gesperrt(sid)) return null;
-  const ich = S.user && S.user.benutzer_id,
-    m = nowMin();
-  if (
-    ((D && D.schichten) || []).some(
-      s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant' && toMin(s.bis) < m
-    )
-  )
-    return 'nachschicht';
-  if (S.aushilfe && S.aushilfe[sid] === today()) return 'aushilfe';
-  return null;
+/* Kassieren: mit Recht an allen Ständen, an denen man heute eingeteilt ist (den ganzen Tag), oder als Leitung */
+function eingeteilt(sid) {
+  const ich = S.user && S.user.benutzer_id;
+  return ((D && D.schichten) || []).some(s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant');
 }
-const needsCode = sid => !leitet(sid) && (S.zugang || {})[sid] !== today() && !schichtJetzt(sid) && !kassenModus(sid);
+const darfKassieren = (sid = S.stand_id) =>
+  !!sid && kann('kassieren') && ((S.zugang || {})[sid] === today() || eingeteilt(sid) || leitet(sid) || darfStand(sid));
 
 function preis(p, st = stand()) {
   if (!p) return 0;
@@ -417,18 +455,23 @@ function lokal(en) {
   if (!D || en.typ !== 'Aktion') return;
   const d = en.data;
   if (d.aktion === 'schicht_speichern') {
-    const s = d.schicht,
-      l = D.schichten || (D.schichten = []);
-    const i = l.findIndex(x => x.schicht_id === s.schicht_id);
-    const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
-    const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
-      name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
-      platzhalter: !s.benutzer_id,
-      status: leitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
-      lokal: true
+    const l = D.schichten || (D.schichten = []);
+    // mehrere Stände: je Stand ein Eintrag (IDs wie auf der Schnittstelle)
+    const alle = (d.schicht.staende || [d.schicht.stand_id]).map((sid, k) =>
+      Object.assign({}, d.schicht, { stand_id: sid, staende: undefined, schicht_id: k ? d.schicht.schicht_id + 'm' + k : d.schicht.schicht_id })
+    );
+    alle.forEach(s => {
+      const i = l.findIndex(x => x.schicht_id === s.schicht_id);
+      const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
+      const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
+        name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
+        platzhalter: !s.benutzer_id,
+        status: planLeitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
+        lokal: true
+      });
+      if (i >= 0) l[i] = neu;
+      else l.push(neu);
     });
-    if (i >= 0) l[i] = neu;
-    else l.push(neu);
   } else if (d.aktion === 'schicht_loeschen') {
     if (d.anfrage) {
       const x = (D.schichten || []).find(y => y.schicht_id === d.schicht_id);
@@ -585,9 +628,16 @@ function applyStamm(st) {
     } else throw new Error(st.fehler);
     return;
   }
-  if (!st.version || !/^2\.[1-9]/.test(String(st.version))) throw new Error('Schnittstelle ist noch Version ' + (st.version || '1.x'));
+  if (!st.version || !/^3\./.test(String(st.version))) throw new Error('Schnittstelle ist noch Version ' + (st.version || '1.x'));
   if (st.benutzer)
-    Object.assign(S.user, { rolle: st.benutzer.rolle, status: st.benutzer.status, name: st.benutzer.name, gruppe_id: st.benutzer.gruppe_id || '' });
+    Object.assign(S.user, {
+      rolle: st.benutzer.rolle,
+      rechte: st.benutzer.rechte || {},
+      angepasst: !!st.benutzer.angepasst,
+      status: st.benutzer.status,
+      name: st.benutzer.name,
+      gruppe_id: st.benutzer.gruppe_id || ''
+    });
   if (!st.benutzer || st.benutzer.status !== 'aktiv') return;
   if (st.gleich && D) {
     D.v = st.v;
@@ -621,9 +671,7 @@ function applyStamm(st) {
   });
   S.queue.forEach(lokal);
   lsSet(KEY_DATA, D);
-  const hatte = S.stand_id && !needsCode(S.stand_id);
   S.zugang = st.zugang || {};
-  if (hatte && needsCode(S.stand_id)) ui.msg = 'Freischaltung beendet.';
   if (S.stand_id && !stand()) S.stand_id = null;
   autoStand();
 }
@@ -780,13 +828,13 @@ function render() {
   save();
   const gedockt = !!(S.user && D && S.user.status === 'aktiv' && dock());
   app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '');
+  if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
   if (!S.user) return renderStart();
-  if (S.user.status === 'wartet') return renderWartet();
   if (S.user.status === 'gesperrt') return renderInfo('Zugang gesperrt');
   if (!D) return renderErsteDaten();
-  if (GRUPPEN_L().length && !S.user.gruppe_id && !(rang() >= 4 && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
+  if (GRUPPEN_L().length && !S.user.gruppe_id && !(kann('admin') && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
     return renderGruppeWaehlen();
   if (S.stand_id && !stand()) S.stand_id = null;
   if (ui.page && (!P[ui.page] || (P[ui.page].stand && !S.stand_id))) ui.page = null;
@@ -812,10 +860,8 @@ function render() {
   let main, bindMain;
   if (ui.page) {
     [main, bindMain] = seite(ui.page);
-  } else if (!S.stand_id) {
+  } else if (!S.stand_id && !ui.service) {
     [main, bindMain] = seite('staende');
-  } else if (needsCode(S.stand_id) && !S.nachtrag) {
-    [main, bindMain] = codeAnsicht();
   } else {
     [main, bindMain] = kasse();
   }
@@ -829,6 +875,7 @@ function render() {
         <small>${esc(m ? m.name : S.user.name)}</small><span>${esc(st ? st.name : 'Stand wählen')}</span></button>
       ${chipHtml()}
       <button class="iconbtn bellbtn${hinweisZahl() ? ' neu' : ''}" data-go="hinweise" aria-label="${hinweisZahl() ? hinweisZahl() + ' neue Nachrichten' : 'Nachrichten'}">${I.bell}${hinweisZahl() ? `<span class="badge">${hinweisZahl()}</span>` : ''}${fremdeHinweise().length ? `<span class="badge grau">${fremdeHinweise().length}</span>` : ''}</button>
+      <button class="iconbtn profbtn${ui.page === 'profil' ? ' auf' : ''}" data-go="profil" aria-label="Persönlich">${esc(initials(S.user.name) || '?')}</button>
       ${gedockt ? '' : `<button class="iconbtn${ui.drawer ? ' auf' : ''}" data-burger aria-label="${ui.drawer ? 'Menü schließen' : 'Menü'}" aria-expanded="${ui.drawer}">${ui.drawer ? I.x : I.menu}</button>`}
     </header>
     ${uebungBand()}
@@ -849,7 +896,6 @@ function render() {
   if (bu)
     bu.addEventListener('click', () => {
       ui.drawer = !ui.drawer;
-      if (ui.drawer && !ui.acc) ui.acc = accFuer(ui.page);
       drawerUmschalten();
     });
   app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
@@ -898,12 +944,9 @@ function drawerUmschalten() {
   bindDrawer(false);
 }
 
-/* Tipp auf Markt/Stand oben: führt je nach Rolle an die passende Stelle */
+/* Tipp auf Markt/Stand oben: Stand wählen */
 function ortZiel() {
-  if (!S.stand_id) return [null, 'Stand wählen'];
-  if (leitet()) return ['heute', 'Heute am Stand'];
-  if (rang() >= 3) return ['struktur', 'Märkte & Stände'];
-  return ['schichten', 'Meine Schichten'];
+  return ['staende', 'Stand wählen'];
 }
 
 /* Seite: Kopf mit Titel (und Zurück bei Unterseiten), Inhalt, feste Leiste unten */
@@ -1078,6 +1121,7 @@ function home() {
   ui.overlay = null;
   ui.confirm = null;
   ui.dirty = false;
+  ui.service = null;
   if (ui.page) {
     ui.page = null;
     try {
@@ -1105,97 +1149,70 @@ function toast(msg) {
 function eintrag(name, ic, text, badge) {
   return `<button class="ditem${ui.page === name || (!ui.page && name === 'kasse') ? ' aktiv' : ''}" data-dgo="${name}"><span class="ic">${ic}</span><span>${esc(text)}</span>${badge ? `<span class="dbadge">${badge}</span>` : ''}</button>`;
 }
-/* Seitenleiste: Bereich der eigenen Rolle oben und offen, Tieferes darunter zum Aufklappen */
+/* Seitenleiste nach Inhalten: Kasse · Organisation (Stand, Markt, Verein) · Personen & Rechte · Produkte.
+   Was nur einen selbst betrifft, liegt im Profil (Name oben). Jeder Bereich erscheint nur mit den passenden Rechten. */
 function gruppen() {
-  const l = leitet(),
-    mitStand = !!S.stand_id,
-    r = rang();
-  const verkauf = [
-    mitStand && ['kasse', I.cart, 'Kasse'],
-    ['bons', I.receipt, 'Meine Bons'],
-    ['schichten', I.clock, 'Meine Schichten'],
-    meineAufgaben().length && ['aufgaben', I.list, 'Meine Aufgaben', meineAufgaben().length],
-    meineProdukte().length && ['meineprodukte', I.tag, 'Meine Produkte']
+  const r = R(),
+    sid = S.stand_id,
+    l = leitet(sid),
+    rr = (D && D.rechte) || {};
+  const stand =
+    sid && (l || darfStand(sid))
+      ? [
+          l && kann('plan') && ['plan', I.users, 'Personalplan'],
+          l && kann('bons') && ['standbons', I.receipt, 'Bons verwalten'],
+          ['checkliste', I.list, 'Checkliste'],
+          ['standedit', I.edit, 'Stand einrichten']
+        ].filter(Boolean)
+      : [];
+  const andere = STAENDE().filter(x => (leitet(x.stand_id) || darfStand(x.stand_id)) && x.stand_id !== sid);
+  const markt = [
+    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['struktur', I.pin, 'Märkte & Stände'],
+    kann('auswertung') && ['auswertung', I.chart, 'Auswertung']
   ].filter(Boolean);
-  const eigene = STAENDE().filter(x => leitet(x.stand_id) && x.stand_id !== S.stand_id);
-  // Nicht für den gewählten Stand eingeteilt: Hinweis und die eigenen Stände zum Wechseln
-  const stl = l
+  const verein = r.admin
     ? [
-        ['heute', I.clock, 'Heute am Stand'],
-        ['plan', I.users, 'Personal'],
-        ['standbons', I.receipt, 'Bons verwalten'],
-        ['checkliste', I.list, 'Checkliste'],
-        ['standedit', I.edit, 'Stand einrichten']
+        ['rundschreiben', I.chat, 'Nachricht an alle'],
+        ['rueckmeldungen', I.chat, 'Rückmeldungen'],
+        ['einstellungen', I.gear, 'Einstellungen']
       ]
-    : [['~nicht', '', S.stand_id ? 'Nicht eingeteilt für ' + standName() : 'Keinem Stand zugeordnet']].concat(
-        eigene.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name])
-      );
-  const mkt = [
-    ['struktur', I.pin, 'Märkte & Stände'],
-    ['auswertung', I.chart, 'Auswertung'],
-    ['personen', I.users, 'Personen & Rollen'],
-    ['kategorien', I.list, 'Kategorien'],
-    r >= 4 && ['rueckmeldungen', I.chat, 'Rückmeldungen'],
-    r >= 4 && ['einstellungen', I.gear, 'Einstellungen']
-  ].filter(Boolean);
-  if (r <= 1) return [{ titel: 'Verkauf & Schichten', items: verkauf }];
-  if (r === 2)
-    return [
-      { titel: 'Standleitung' + (l ? ' · ' + standName() : ''), items: stl },
-      { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
-    ];
+    : [];
   return [
-    { titel: r >= 4 ? 'Admin & Marktleitung' : 'Marktleitung', items: mkt },
-    { acc: 'standleitung', titel: 'Standleitung', ic: I.user, items: stl },
-    { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
-  ];
+    { items: [['kasse', I.cart, 'Kasse']] },
+    {
+      titel: 'Organisation',
+      teile: [
+        {
+          titel: 'Stand' + (stand.length ? ' · ' + standName() : ''),
+          items: stand.concat(andere.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name]))
+        },
+        { titel: 'Markt', items: markt },
+        { titel: 'Verein', items: verein }
+      ].filter(t => t.items.length)
+    },
+    { items: [(kann('vergeben') || kann('einladen') || r.admin) && ['personen', I.users, 'Personen & Rechte']].filter(Boolean) },
+    { items: [r.produkte && ['~produkte', I.tag, 'Produkte']].filter(Boolean) }
+  ].filter(g => (g.teile ? g.teile.length : g.items.length));
 }
 function eintragX(i) {
-  if (i[0] === '~nicht') return `<div class="dnicht">${esc(i[2])}</div>`;
   if (i[0].startsWith('~stand:'))
     return `<button class="ditem" data-stand="${esc(i[0].slice(7))}"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
+  if (i[0] === '~produkte')
+    return `<button class="ditem${ui.service === 'alle' && !ui.page ? ' aktiv' : ''}" data-produkte="alle"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
   return eintrag(...i);
 }
-function accFuer(page) {
-  if (!page) return null;
-  const g = gruppen().find(x => x.acc && x.items.some(i => i[0] === page));
-  return g ? g.acc : null;
-}
-function standListeHtml() {
-  const mehrere = GRUPPEN_L().length > 1 && rang() >= 4;
-  const standListe = MAERKTE()
-    .map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) }))
-    .filter(x => x.st.length);
-  return standListe
-    .map(
-      x =>
-        `<div class="dmarkt">${esc((mehrere && gruppeName(x.m.gruppe_id) ? gruppeName(x.m.gruppe_id) + ' · ' : '') + x.m.name)}</div>${x.st.map(s => `<button class="ditem${s.stand_id === S.stand_id ? ' aktiv' : ''}" data-stand="${esc(s.stand_id)}"><span class="ic">${leitet(s.stand_id) ? I.user : !needsCode(s.stand_id) ? I.check : ''}</span><span>${esc(s.name)}</span><small class="dzeit">${esc(naechsteZeit(s))}</small></button>`).join('')}`
-    )
-    .join('');
-}
+const rolleText = () => role() + (S.user && S.user.angepasst ? ' · angepasst' : '');
 function drawerInhalt() {
-  const st = stand();
-  return `<div class="dhead"><b>${esc(S.user.name)}</b><small>${esc(role())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</small></div>
+  return `<button class="dhead" data-dgo="profil"><b>${esc(S.user.name)}</b><small>${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</small></button>
     <div class="dbody">
-      <div class="dacc${ui.acc === 'stand' ? ' offen' : ''}">
-        <button class="dacchead stand" data-acc="stand"><span class="ic">${I.pin}</span><span><small>Stand</small>${esc(st ? st.name : 'wählen')}</span>${I.down}</button>
-        ${ui.acc === 'stand' ? `<div class="daccbody">${standListeHtml()}</div>` : ''}
-      </div>
       ${gruppen()
         .map(g =>
-          g.acc
-            ? g.items.length
-              ? `<div class="dacc${ui.acc === g.acc ? ' offen' : ''}"><button class="dacchead" data-acc="${g.acc}"><span class="ic">${g.ic}</span><span>${esc(g.titel)}</span>${I.down}</button>
-            ${ui.acc === g.acc ? `<div class="daccbody">${g.items.map(eintragX).join('')}</div>` : ''}</div>`
-              : ''
-            : g.items.length
-              ? `<h4>${esc(g.titel)}</h4><div class="dsec">${g.items.map(eintragX).join('')}</div>`
-              : ''
+          g.teile
+            ? `<h4>${esc(g.titel)}</h4>${g.teile.map(t => `<div class="dsub">${esc(t.titel)}</div><div class="dsec">${t.items.map(eintragX).join('')}</div>`).join('')}`
+            : `<div class="dsec">${g.items.map(eintragX).join('')}</div>`
         )
         .join('')}
     <div class="dfoot">
-      ${eintrag('feedback', I.chat, 'Rückmeldung')}${eintrag('anzeige', I.eye, 'Anzeige')}
-      <button class="ditem" data-logout><span class="ic">${I.out}</span><span>Abmelden</span></button>
       ${DEMO ? demoHtml() : ''}
       <p class="hint">Version ${APP_VERSION}</p>
     </div></div>`;
@@ -1205,16 +1222,6 @@ function drawerHtml(gedockt) {
   const anim = !ui.drawerShown;
   ui.drawerShown = true;
   return `<div class="dscrim${anim ? ' anim' : ''}" data-dscrim><nav class="drawer" data-dnav aria-label="Menü">${drawerInhalt()}</nav></div>`;
-}
-function drawerNeu() {
-  const nav = app.querySelector('[data-dnav]');
-  if (!nav) return;
-  const scr = app.querySelector('[data-dscrim]');
-  if (scr) scr.classList.remove('anim');
-  const sc = nav.querySelector('.dbody').scrollTop;
-  nav.innerHTML = drawerInhalt();
-  nav.querySelector('.dbody').scrollTop = sc;
-  bindDrawer(nav.classList.contains('docked'));
 }
 function bindDrawer(gedockt) {
   const nav = app.querySelector('[data-dnav]');
@@ -1228,22 +1235,11 @@ function bindDrawer(gedockt) {
       }
     });
   }
-  nav.querySelectorAll('[data-acc]').forEach(b =>
-    b.addEventListener('click', () => {
-      ui.acc = ui.acc === b.dataset.acc ? null : b.dataset.acc;
-      drawerNeu();
-    })
-  );
   nav
     .querySelectorAll('[data-dgo]')
     .forEach(b => b.addEventListener('click', () => verlassen(() => (b.dataset.dgo === 'kasse' ? home() : go(b.dataset.dgo)))));
   nav.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => verlassen(() => standWaehlen(b.dataset.stand))));
-  nav.querySelector('[data-logout]').addEventListener('click', () =>
-    verlassen(() => {
-      if (S.queue.length && !confirmLogout()) return;
-      logout();
-    })
-  );
+  nav.querySelectorAll('[data-produkte]').forEach(b => b.addEventListener('click', () => verlassen(() => produkteOeffnen(b.dataset.produkte))));
   if (DEMO) bindDemo(nav);
 }
 function confirmLogout() {
@@ -1258,14 +1254,16 @@ function standWaehlen(id) {
   }
   S.stand_id = id;
   ui.drawer = false;
-  ui.acc = null;
+  ui.service = null;
   ui.page = null;
   ui.overlay = null;
   render();
   loadImages();
 }
 function demoHtml() {
-  const rollen = Object.keys(ROLLEN).filter(r => !UEBUNG || ROLLEN[r] <= uebungDaten().rang);
+  // Übung: Rollen bis zur eigenen; Vorschau: alle
+  const bis = UEBUNG && !VORSCHAU ? ROLLEN.indexOf(uebungDaten().rolle) : ROLLEN.length - 1;
+  const rollen = ROLLEN.filter((r, i) => i <= bis);
   if (UEBUNG)
     return rollen.length > 1
       ? `<div class="demo"><div class="row">Rolle<div class="seg">${rollen.map(r => `<button data-role="${r}" aria-pressed="${role() === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div></div></div>`
@@ -1277,7 +1275,6 @@ function demoHtml() {
 function bindDemo(root) {
   root.querySelectorAll('[data-role]').forEach(b =>
     b.addEventListener('click', async () => {
-      if (UEBUNG && ROLLEN[b.dataset.role] > uebungDaten().rang) return;
       window.DEMO_SERVER.setRolle(S.user.benutzer_id, b.dataset.role);
       await sync();
       render();
@@ -1302,44 +1299,46 @@ function bindDemo(root) {
 }
 
 /* ---------- Übungsmodus: echte Produkte, Übungsmarkt, alles nur auf diesem Gerät ---------- */
+const UEB_KEYS = [PRE + 'ueb', PRE + 'ueb-stamm', PRE + 'ueb-sheet'];
 function uebungDaten() {
   try {
-    return JSON.parse(sessionStorage.getItem('wmk-uebung')) || {};
+    return JSON.parse(VORSCHAU ? localStorage.getItem(PRE + 'uebung') : sessionStorage.getItem('wmk-uebung')) || {};
   } catch (e) {
     return {};
   }
 }
+function uebungLeeren() {
+  UEB_KEYS.forEach(k => {
+    try {
+      localStorage.removeItem(k);
+    } catch (e) {}
+  });
+}
 function uebungStarten() {
   if (!D || !S.user) return;
-  const daten = { name: S.user.name, rang: rang(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
+  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
   try {
     sessionStorage.setItem('wmk-uebung', JSON.stringify(daten));
   } catch (e) {
     return toast('Übung nicht möglich');
   }
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
-    try {
-      localStorage.removeItem(k);
-    } catch (e) {}
-  });
+  uebungLeeren();
   location.href = location.pathname + '?uebung=1';
 }
 function uebungBeenden(neu) {
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
-    try {
-      localStorage.removeItem(k);
-    } catch (e) {}
-  });
+  uebungLeeren();
   if (neu) return location.reload();
   try {
-    sessionStorage.removeItem('wmk-uebung');
+    if (VORSCHAU) localStorage.removeItem(PRE + 'uebung');
+    else sessionStorage.removeItem('wmk-uebung');
   } catch (e) {}
   location.href = location.pathname;
 }
 function uebungBand() {
-  return UEBUNG
-    ? `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`
-    : '';
+  if (!UEBUNG) return '';
+  return VORSCHAU
+    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
   const n = root.querySelector('[data-ueneu]');
@@ -1347,31 +1346,56 @@ function bindUebungBand(root) {
   const e = root.querySelector('[data-uende]');
   if (e) e.addEventListener('click', () => uebungBeenden(false));
 }
+/* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
+function renderVorschauStart() {
+  app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
+    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
+    ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
+  app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
+}
+function vorschauStarten(rolle) {
+  const live = lsGet('wmk-stamm-v2'),
+    wer = (lsGet('wmk-v2') || {}).user;
+  const q = live && Array.isArray(live.produkte) && live.produkte.length ? live : null;
+  lsSet(PRE + 'uebung', {
+    name: (wer && wer.name) || 'Ich',
+    rolle,
+    produkte: q ? q.produkte : [],
+    kategorien: q ? q.kategorien : [],
+    aufgaben: q ? q.aufgaben || [] : []
+  });
+  uebungLeeren();
+  location.reload();
+}
 
 /* ---------- Rundgang: Schritt für Schritt durch die Oberfläche ---------- */
 function tourSchritte() {
-  const r = rang(),
-    l = leitet();
-  const s = [
-    ['.where', l ? 'Dein Stand. Antippen: „Heute am Stand“ mit allem, was gerade wichtig ist.' : 'Dein Stand. Antippen: deine Schichten.'],
+  const r = R();
+  return [
+    ['.where', 'Dein Stand. Antippen: Stand wechseln.'],
     ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
     ['.cell .info', 'Infos zum Produkt. Hier auch „Ausverkauft“ melden.'],
-    ['#q', 'Suchen. ≈ findet auch bei Tippfehlern.'],
+    ['#q', 'Suchen, auch bei Tippfehlern.'],
     ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
-    ['.bellbtn', r >= 2 ? 'Glocke: Freigaben, Anfragen und Nachrichten.' : 'Glocke: Nachrichten an dich.'],
+    ['.bellbtn', 'Glocke: Nachrichten und Bestätigungen.'],
+    ['.profbtn', 'Dein Bereich: Bons, Schichten, Anzeige, Abmelden.'],
     [
       '[data-burger], .drawer.docked',
-      'Menü: Schichten, Bons, Rückmeldung, Anzeige' +
-        (r >= 2 ? ', Personal und Bons verwalten' : '') +
-        (r >= 3 ? ', Märkte & Stände' : '') +
-        (r >= 4 ? ', Einstellungen' : '') +
+      'Menü: ' +
+        [
+          'Kasse',
+          (r.plan || r.bons || r.stand || r.markt) && 'Stand und Markt',
+          r.admin && 'Verein',
+          (r.vergeben || r.einladen) && 'Personen & Rechte',
+          r.produkte && 'Produkte'
+        ]
+          .filter(Boolean)
+          .join(', ') +
         '.'
     ]
   ];
-  if (r >= 3) s.splice(4, 0, ['[data-service]', 'Service: Produkte bearbeiten und neue anlegen. Kassieren ist dabei aus.']);
-  return s;
 }
 function tourStarten() {
   ui.drawer = false;
@@ -1496,7 +1520,7 @@ async function login(name, pin) {
 function angemeldet(b) {
   ui.loginMsg = null;
   S = Object.assign(defaultState(), keepDevice());
-  S.user = { benutzer_id: b.benutzer_id, name: b.name, rolle: b.rolle, status: b.status };
+  S.user = { benutzer_id: b.benutzer_id, name: b.name, rolle: b.rolle, rechte: b.rechte || {}, angepasst: !!b.angepasst, status: b.status };
   D = null;
   lsSet(KEY_DATA, null);
   Object.assign(ui, { page: null, drawer: false, acc: null, overlay: null });
@@ -1562,14 +1586,6 @@ async function renderRegistrierung(token, err) {
     renderRegistrierung.info = null;
     angemeldet(res.benutzer);
   });
-}
-function renderWartet() {
-  app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">${esc(S.user.name)} · wartet auf Freigabe</p>
-    <button class="btn wide${net.syncing ? ' busy' : ''}" id="wp" ${net.syncing ? 'disabled' : ''}>Erneut prüfen</button>
-    <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
-  document.getElementById('wp').addEventListener('click', () => sync());
-  document.getElementById('lo').addEventListener('click', logout);
 }
 function renderInfo(text) {
   app.innerHTML = `<div class="screen"><div class="start"><h1>${esc(text)}</h1><button class="btn ghost wide" id="lo">Abmelden</button></div></div>`;
@@ -1665,7 +1681,7 @@ P.staende = {
             .map(
               s => `<button class="mbtn" data-stand="${esc(s.stand_id)}" aria-current="${s.stand_id === S.stand_id}">
         <b>${esc(s.name)}</b><span class="muted">${esc(naechsteZeit(s))}</span>
-        ${leitet(s.stand_id) ? '<span class="pill s" style="align-self:flex-start">Leitung</span>' : !needsCode(s.stand_id) ? '<span class="pill ok" style="align-self:flex-start">freigeschaltet</span>' : ''}
+        ${leitet(s.stand_id) ? '<span class="pill s" style="align-self:flex-start">Leitung</span>' : eingeteilt(s.stand_id) ? '<span class="pill ok" style="align-self:flex-start">heute eingeteilt</span>' : ''}
       </button>`
             )
             .join('')}</div>`
@@ -1675,76 +1691,24 @@ P.staende = {
   bind: root => root.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => standWaehlen(b.dataset.stand)))
 };
 
-/* ---------- Code ---------- */
-function codeAnsicht() {
-  const err = ui.msg;
-  ui.msg = null;
-  const meine = (D.schichten || []).filter(
-    s => s.benutzer_id === S.user.benutzer_id && s.stand_id === S.stand_id && s.datum >= today() && s.status === 'geplant'
-  );
-  const html = `<section class="page"><div class="pbody"><form class="start" id="codeform" novalidate>
-    <h1>${esc(standName(S.stand_id))}</h1>
-    <div class="field"><label for="c-in">Code der Standleitung</label>
-      <input id="c-in" class="codein num" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"></div>
-    ${err || ui.codeErr ? `<p class="err">${esc(err || ui.codeErr)}</p>` : ''}
-    <button class="btn wide" type="submit">Freischalten</button>
-    ${
-      meine.length
-        ? `<p class="muted center">Deine Schicht: ${meine
-            .slice(0, 2)
-            .map(s => (s.datum === today() ? 'heute' : fmtDate(s.datum)) + ' ' + s.von + '–' + s.bis)
-            .join(', ')}</p>`
-        : ''
-    }
-    ${gesperrt(S.stand_id) ? '' : '<button class="btn ghost wide" type="button" data-aushelfen>Aushelfen</button>'}
-    <button class="btn ghost wide" type="button" data-go="anfrage">Zugang anfragen</button>
-    <button class="btn ghost wide" type="button" data-go="schichten">Meine Schichten</button>
-  </form></div></section>`;
-  return [
-    html,
-    root => {
-      const inp = root.querySelector('#c-in');
-      if (!ui.drawer && !ui.overlay) inp.focus();
-      root.querySelector('#codeform').addEventListener('submit', e => {
-        e.preventDefault();
-        tue(e.submitter || root.querySelector('#codeform [type=submit]'), () => redeem(inp.value.replace(/\D/g, '')));
-      });
-      root.querySelector('[data-go="schichten"]').addEventListener('click', () => go('schichten'));
-      root.querySelector('[data-go="anfrage"]').addEventListener('click', () => go('schichten', { anfrage: true }));
-      const ah = root.querySelector('[data-aushelfen]');
-      if (ah)
-        ah.addEventListener('click', () => {
-          S.aushilfe = { [S.stand_id]: today() };
-          save();
-          render();
-        });
-    }
-  ];
-}
-async function redeem(code) {
-  ui.codeErr = null;
-  if (code.length !== 6) {
-    ui.codeErr = '6 Ziffern.';
-    return render();
-  }
-  let r;
-  try {
-    r = await api({ aktion: 'code_einloesen', code, stand_id: S.stand_id }, true);
-  } catch (e) {
-    r = { ok: false, fehler: 'Kein Netz.' };
-  }
-  if (!r.ok) {
-    ui.codeErr = r.fehler;
-    return render();
-  }
-  S.zugang[S.stand_id] = r.datum || today();
-  render();
-  toast('Freigeschaltet');
-  sync();
-}
-
 /* ---------- Kasse ---------- */
-const darfService = () => rang() >= 3;
+/* Produkte (alle) und Meine Produkte: gleiche Kacheln wie die Kasse, Antippen bearbeitet */
+function produkteOeffnen(art) {
+  ui.service = art;
+  ui.page = null;
+  ui.overlay = null;
+  ui.drawer = false;
+  ui.kat = 'Alle';
+  ui.q = '';
+  try {
+    history.pushState({ page: null }, '');
+  } catch (e) {}
+  produkteLaden().then(() => {
+    if (ui.service && !ui.page) render();
+    loadImages();
+  });
+  render();
+}
 function zelleHtml(p, st) {
   if (ui.service) {
     const src = p._bildUrl || (p.bild ? imgUrl('bilder', p.bild) : '');
@@ -1768,6 +1732,11 @@ function bindZelle(c) {
     pid = t.dataset.p;
   if (ui.service) {
     t.addEventListener('click', () => openProdukt(pid, null));
+    return;
+  }
+  if (!darfKassieren() && !S.nachtrag) {
+    t.addEventListener('click', () => go('info', pid));
+    c.querySelector('[data-info]').addEventListener('click', () => go('info', pid));
     return;
   }
   let timer = null,
@@ -1815,7 +1784,7 @@ function letzterBon() {
   return b;
 }
 function fussHtml() {
-  if (ui.service) return '';
+  if (ui.service || (!darfKassieren() && !S.nachtrag)) return '';
   const total = cartTotal(),
     count = cartCount(),
     payout = total < 0,
@@ -1964,8 +1933,9 @@ function trifft(p, q) {
 }
 function serviceProdukte() {
   const alle = (L.produkte && L.produkte.produkte) || PRODS().map(p => Object.assign({ aktiv: true }, p));
+  const ich = S.user && S.user.benutzer_id;
   return alle
-    .filter(p => !p.vorschlag)
+    .filter(p => !p.vorschlag && (ui.service !== 'meine' || p.verantwortlich_id === ich))
     .slice()
     .sort(
       (a, b) =>
@@ -1998,25 +1968,28 @@ function kasse() {
     grid += zelleHtml(p, st);
   }
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
-  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !inStandzeit(st);
-  const modus = !S.nachtrag && !ui.service && kassenModus();
+  const ansehen = !ui.service && !S.nachtrag && !darfKassieren();
+  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inStandzeit(st);
+  // Suche erst bei vielen Produkten
+  const mitSuche = !!q || sortiment.length >= 20;
   const html = `
+  ${ui.service ? `<div class="banner svc"><span>${ui.service === 'meine' ? 'Meine Produkte' : 'Produkte'}</span><button data-endsvc>Schließen</button></div>` : ''}
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
-  ${modus ? `<div class="banner warn">${modus === 'aushilfe' ? 'Aushilfe' : 'Nach Schicht'} · Bons zur Bestätigung</div>` : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
+  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
   <div class="filters">
-    <div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}
-      ${darfService() ? `<button class="servicebtn" data-service aria-pressed="${!!ui.service}">${I.gear}<span>Service</span></button>` : ''}</div>
+    ${mitSuche ? `<div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}</div>` : ''}
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
   </div>
-  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
+  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service === 'alle' && R().produkte === 'verwalten' ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
   <div class="kfuss" id="kf">${fussHtml()}</div>`;
   return [
     html,
     root => {
-      bindSuchfeld(root, 'q', v => {
-        ui.q = v;
-      });
+      if (mitSuche)
+        bindSuchfeld(root, 'q', v => {
+          ui.q = v;
+        });
       root.querySelectorAll('[data-k]').forEach(b =>
         b.addEventListener('click', () => {
           ui.kat = b.dataset.k;
@@ -2027,18 +2000,8 @@ function kasse() {
       );
       root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
       bindFuss(root);
-      const sv = root.querySelector('[data-service]');
-      if (sv)
-        sv.addEventListener('click', () => {
-          ui.service = !ui.service;
-          ui.kat = 'Alle';
-          if (ui.service)
-            produkteLaden().then(() => {
-              if (ui.service && !ui.page) render();
-              loadImages();
-            });
-          render();
-        });
+      const sv = root.querySelector('[data-endsvc]');
+      if (sv) sv.addEventListener('click', home);
       const np = root.querySelector('[data-neuprod]');
       if (np) np.addEventListener('click', () => openProdukt(null, null));
       const nt = root.querySelector('[data-endnt]');
@@ -2274,7 +2237,6 @@ function saveBon() {
     status: 'ok',
     art: nt ? 'nachtrag' : 'kasse',
     korrektur_von: ko ? ko.bon_id : '',
-    modus: nt ? '' : kassenModus(ko ? ko.stand_id : S.stand_id) || '',
     positionen: lines.map((l, i) => ({
       pos_nr: i + 1,
       produkt_id: l.p.produkt_id,
@@ -2325,7 +2287,7 @@ function korrekturStarten(b, zurueck) {
   S.korrektur = { bon_id: b.bon_id, zeit: b.zeit, stand_id: b.stand_id || S.stand_id, summe: b.summe, zurueck: zurueck || null };
   S.nachtrag = null;
   ui.rueckgeld = null;
-  ui.service = false;
+  ui.service = null;
   ui.overlay = null;
   if (S.stand_id !== S.korrektur.stand_id) S.stand_id = S.korrektur.stand_id;
   home();
@@ -2347,14 +2309,14 @@ OV.korrigieren = {
     })
 };
 
-/* Hinweis, wenn die Aufgabe Standleitung nicht zur Rolle passt */
+/* Hinweis, wenn die Aufgabe Standleitung nicht zu den Rechten passt */
 OV.rolle = {
   zurueck: () => null,
-  titel: () => 'Rolle passt nicht',
+  titel: () => 'Rechte passen nicht',
   body: () =>
-    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat die Rolle ${esc(ui.rollePerson.rolle)}.` : 'Ein Platzhalter hat noch keine Rolle.'} Die Aufgabe Standleitung braucht mindestens die Rolle Standleitung.</p>`,
+    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat kein Recht für Personalplan oder Bons.` : 'Platzhalter haben noch keine Rechte.'}</p>`,
   footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 3 && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zur Rollenverteilung</button>' : ''}`,
+    `<button class="btn ghost" data-close>Schließen</button>${kann('vergeben') && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zu den Rechten</button>' : ''}`,
   bind: root => {
     const b = root.querySelector('[data-x="rollen"]');
     if (b)
@@ -2378,17 +2340,19 @@ OV.info = {
     if (p.bild) pics.push({ src: imgUrl('bilder', p.bild), name: p.name });
     (p.info || []).filter(i => i.typ === 'bild').forEach(i => pics.push({ src: imgUrl('info', i.name), name: i.name }));
     const av = availOf(S.stand_id, p.produkt_id);
-    const verf = leitet()
-      ? `<div class="seg avail">${[
-          ['verfuegbar', 'Verfügbar'],
-          ['ausverkauft', 'Ausverkauft'],
-          ['nicht_da', 'Ausblenden']
-        ]
-          .map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`)
-          .join('')}</div>`
-      : av === 'verfuegbar'
-        ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>'
-        : '<div class="info-msg">Ausverkauft gemeldet</div>';
+    const verf = !darfKassieren()
+      ? ''
+      : leitet()
+        ? `<div class="seg avail">${[
+            ['verfuegbar', 'Verfügbar'],
+            ['ausverkauft', 'Ausverkauft'],
+            ['nicht_da', 'Ausblenden']
+          ]
+            .map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`)
+            .join('')}</div>`
+        : av === 'verfuegbar'
+          ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>'
+          : '<div class="info-msg">Ausverkauft gemeldet</div>';
     return `<div class="infohead"><b class="num">${eur(preis(p))}</b><span class="muted">${esc(p.kategorie)}</span></div>
       ${verf}
       ${p.verantwortlich ? `<p class="muted" style="margin:0">Verantwortlich: ${esc(p.verantwortlich)}</p>` : ''}
@@ -2404,7 +2368,7 @@ OV.info = {
         .join('')}`;
   },
   footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 2 || (prod(ui.info) || {}).verantwortlich_id === S.user.benutzer_id ? '<button class="btn blue" data-x="edit">Bearbeiten</button>' : ''}<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>`,
+    `<button class="btn ghost" data-close${darfKassieren() ? '' : ' style="flex:1"'}>Schließen</button>${darfKassieren() ? `<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>` : ''}`,
   bind: root => {
     root.querySelectorAll('[data-v]').forEach(b =>
       b.addEventListener('click', () => {
@@ -2425,12 +2389,6 @@ OV.info = {
       add.addEventListener('click', () => {
         ui.overlay = null;
         change(ui.info, +1);
-      });
-    const ed = root.querySelector('[data-x="edit"]');
-    if (ed)
-      ed.addEventListener('click', () => {
-        ui.overlay = null;
-        openProdukt(ui.info, null);
       });
   }
 };
@@ -2470,13 +2428,14 @@ async function keepAwake() {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  if (VORSCHAU) Object.assign(IMG, await idbOeffnen('wmk-dateien').all()); // Bilder der App auf diesem Gerät mitbenutzen
   if (!DEMO || UEBUNG) Object.assign(IMG, await IDB.all());
   if (S.user && !S.user.status) S.user = null;
   if (D && !Array.isArray(D.hinweise)) D.hinweise = [];
   try {
     history.replaceState({ page: null }, '');
   } catch (e) {}
-  if (UEBUNG && !S.user) {
+  if (UEBUNG && !S.user && uebungDaten().name) {
     try {
       const r = await api({ aktion: 'anmelden', name: uebungDaten().name, pin: '0000' }, true);
       if (r.ok) return angemeldet(r.benutzer);
@@ -2487,7 +2446,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Abgleich: Leitungen öfter (Hinweise), wer nur kassiert seltener; Bons gehen trotzdem sofort raus
   const every = () => {
     const b = Math.max(20, E().abgleich_sekunden || 60);
-    return (rang() >= 2 && D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000;
+    return (D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000;
   };
   (function loop() {
     setTimeout(() => {

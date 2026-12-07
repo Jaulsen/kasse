@@ -5,7 +5,7 @@ const tag = n => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', y
 const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true); const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '2.8', 'Version 2.8');
+ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
 
 // Gruppen anlegen
 const G1 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Adler' }).gruppe_id, G2 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Biber' }).gruppe_id;
@@ -14,7 +14,7 @@ ok(!A(F, { aktion: 'gruppe_speichern', name: 'stamm adler' }).ok, 'Name doppelt 
 let st = A(F, { aktion: 'stammdaten' }, false);
 ok(st.gruppen.length === 2 && !st.benutzer.gruppe_id, 'Stammdaten mit Gruppen, Fritz noch ohne');
 ok(A(F, { aktion: 'gruppe_waehlen', gruppe_id: G1 }).ok, 'Fritz wählt Adler');
-const neu = (name, rolle, gruppe, von = F) => { const t = A(von, { aktion: 'einladung_erstellen', name, gruppe_id: gruppe }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); A(F, { aktion: 'hinweis_aktion', typ: 'registrierung', id: x.benutzer.benutzer_id, aktion2: 'ja' }); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
+const neu = (name, rolle, gruppe, von = F) => { const t = A(von, { aktion: 'einladung_erstellen', name, gruppe_id: gruppe }).token; const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true); if (rolle) A(F, { aktion: 'benutzer_aendern', ziel_id: x.benutzer.benutzer_id, rolle }); return { benutzer_id: x.benutzer.benutzer_id, geraet_id: 'g' + name }; };
 const MA = neu('Mara', 'Marktleitung', G1), MB = neu('Mike', 'Marktleitung', G2);
 ok(A(MB, { aktion: 'stammdaten' }, false).benutzer.gruppe_id === G2, 'Einladung legt Gruppe fest (Admin wählt)');
 const SA = neu('Sina', 'Standleitung', G1, MA);
@@ -46,7 +46,7 @@ A(F, { aktion: 'markt_speichern', markt: { markt_id: MKB, name: 'WM Biber', datu
 ok(!A(F, { aktion: 'gruppe_loeschen', gruppe_id: G2 }).ok, 'Gruppe mit Mitgliedern nicht löschbar');
 const G3 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Dachs' }).gruppe_id; ok(A(F, { aktion: 'gruppe_loeschen', gruppe_id: G3 }).ok, 'Leere Gruppe gelöscht');
 r = A(F, { aktion: 'einstellungen_admin' }, false); ok(r.gruppen.length === 2 && r.gruppen[0].personen >= 1, 'Einstellungen: Gruppen mit Anzahl');
-r = A(F, { aktion: 'nachricht_senden', titel: 'Biber!', text: '', ziel: { art: 'gruppe', wert: G2 } }); ok(r.anzahl === 1, 'Nachricht an Gruppe (nur aktive): ' + r.anzahl);
+r = A(F, { aktion: 'nachricht_senden', titel: 'Biber!', text: '', ziel: { art: 'gruppe', wert: G2 } }); ok(r.anzahl === 2, 'Nachricht an Gruppe (nur aktive): ' + r.anzahl);
 
 // Gerät Pflicht
 ok(!call({ aktion: 'stammdaten', benutzer_id: SA.benutzer_id }).ok, 'Ohne Geräte-ID abgewiesen');
@@ -76,7 +76,7 @@ ok(r.v === v2, 'Bons ohne Hinweis: Datenstand bleibt');
 const vm = require('vm'), { ctx } = require('./mock');
 ok(vm.runInContext("zelle_('=SUMME(A1)') + '|' + zelle_('+49 171') + '|' + zelle_('-1,50') + '|' + zelle_('@x') + '|' + zelle_('Waffel')", ctx) === "'=SUMME(A1)|'+49 171|-1,50|'@x|Waffel", 'Formel-Texte werden als Text gespeichert');
 r = call({ aktion: 'sync', geraet_id: 'gX', eintraege: [bon('X3', { benutzer_id: X.benutzer_id, geraet_id: 'gX' })] }, true);
-ok(r.v !== v2 && /ohne Freischaltung/.test(store['Verkäufe'].find(z => z[0] === 'X3')[col('Verkäufe', 'hinweis')]), 'Bon mit Hinweis: neuer Datenstand');
+ok(r.v !== v2 && /nicht eingeteilt/.test(store['Verkäufe'].find(z => z[0] === 'X3')[col('Verkäufe', 'hinweis')]), 'Bon mit Hinweis: neuer Datenstand');
 ok(A(SAneu, { aktion: 'hinweise' }, false).hinweise.some(h => h.typ === 'bon' && h.id === 'X3'), 'Hinweis aus Spaltenlesen');
 r = call({ aktion: 'sync', geraet_id: SAneu.geraet_id, eintraege: [{ id: 's1', typ: 'Storno', benutzer_id: SA.benutzer_id, t: Date.now(), data: { bon_id: 'X2' } }] }, true);
 ok(r.erledigt.length === 1 && store['Verkäufe'].find(z => z[0] === 'X2')[col('Verkäufe', 'status')] === 'storniert' && store['Positionen'].find(z => z[0] === 'X2')[col('Positionen', 'status')] === 'storniert', 'Storno über Spalte bon_id');
@@ -144,4 +144,4 @@ ok(r.ok && kopien() === 1 && r.entfernt['Verkäufe'] === 1 && !store['Verkäufe'
 const viele = Array.from({ length: 20 }, (_, i) => bon('V' + i, { benutzer_id: X.benutzer_id, geraet_id: 'gX' }));
 call({ aktion: 'sync', geraet_id: 'gX', eintraege: viele }, true);
 const hb = A(F, { aktion: 'hinweise' }, false).hinweise.filter(h => h.typ === 'bon');
-ok(hb.length >= 20 && hb.some(h => h.id === 'V19') && hb.every(h => /ohne Freischaltung|anderes Gerät/.test(h.text)), 'Viele Bon-Hinweise: ' + hb.length);
+ok(hb.length >= 20 && hb.some(h => h.id === 'V19') && hb.every(h => /nicht eingeteilt|anderes Gerät/.test(h.text)), 'Viele Bon-Hinweise: ' + hb.length);

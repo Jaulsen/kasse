@@ -117,25 +117,17 @@ P.bons = {
 
 /* ---------- Meine Schichten: eigene Schichten und Eintragen an einem Ort ---------- */
 const STATUS_TEXT = { vorgeschlagen: 'wartet auf Bestätigung', verknuepfung: 'Zuordnung offen', abgelehnt: 'abgelehnt', geplant: 'bestätigt' };
-const statusText = s =>
-  s.loeschen
-    ? 'Löschen angefragt'
-    : s.status === 'vorgeschlagen' && s.ersetzt
-      ? 'Wechsel angefragt'
-      : s.status === 'vorgeschlagen' && s.anfrage
-        ? 'Zugang angefragt'
-        : STATUS_TEXT[s.status];
+const statusText = s => (s.loeschen ? 'Löschen angefragt' : s.status === 'vorgeschlagen' && s.ersetzt ? 'Wechsel angefragt' : STATUS_TEXT[s.status]);
 const kommendeTage = st => ((st && st.standzeiten) || []).filter(z => z.datum >= today());
 P.schichten = {
   get form() {
     return !!ui.sf;
   },
-  open: data => {
+  open: () => {
     ui.sfFehler = null;
     ui.sf = null;
-    if (data && data.anfrage && S.stand_id) ui.sf = { stand_id: S.stand_id, datum: today(), anfrage: true };
   },
-  titel: () => (ui.sf && ui.sf.anfrage ? 'Zugang anfragen' : ui.sf && ui.sf.schicht_id ? 'Schicht ändern' : 'Meine Schichten'),
+  titel: () => (ui.sf && ui.sf.schicht_id ? 'Schicht ändern' : 'Meine Schichten'),
   body: () => {
     const meine = (D.schichten || [])
       .filter(s => s.benutzer_id === S.user.benutzer_id && s.datum >= today())
@@ -240,7 +232,7 @@ function belegungHtml(sid, datum, sz, ausser, eigen) {
 function eintragForm() {
   const d = ui.sf,
     st = stand(d.stand_id);
-  const tage = d.anfrage ? [kommendeTage(st).find(z => z.datum === today()) || { datum: today(), von: '10:00', bis: '20:00' }] : kommendeTage(st);
+  const tage = kommendeTage(st);
   if (!tage.some(z => z.datum === d.datum)) d.datum = tage[0] ? tage[0].datum : today();
   const sz = tage.find(z => z.datum === d.datum) || { von: '10:00', bis: '14:00' };
   const staende = STAENDE().filter(x => kommendeTage(x).length);
@@ -248,14 +240,14 @@ function eintragForm() {
   const wahl = d.aufgabe && aufg.includes(d.aufgabe) ? d.aufgabe : aufg[0];
   const eigen = d.ganz !== false ? { von: sz.von, bis: sz.bis } : { von: d.von || sz.von, bis: d.bis || sz.bis };
   return `<div class="sform card">
-    ${d.anfrage ? `<b>${esc(st.name)} · heute</b>` : staende.length > 1 ? `<div class="field"><label>Stand</label><div class="chips wrap" id="sf-s">${staende.map(x => `<button class="chip" data-s="${esc(x.stand_id)}" aria-pressed="${x.stand_id === d.stand_id}">${esc(x.name)}</button>`).join('')}</div></div>` : `<b>${esc(st.name)}</b>`}
-    ${d.anfrage ? '' : `<div class="field"><label>Tag</label><div class="chips wrap" id="sf-t">${tage.map(z => `<button class="chip" data-t="${z.datum}" aria-pressed="${z.datum === d.datum}">${tagText(z.datum)}</button>`).join('')}</div></div>`}
+    ${staende.length > 1 ? `<div class="field"><label>Stand</label><div class="chips wrap" id="sf-s">${staende.map(x => `<button class="chip" data-s="${esc(x.stand_id)}" aria-pressed="${x.stand_id === d.stand_id}">${esc(x.name)}</button>`).join('')}</div></div>` : `<b>${esc(st.name)}</b>`}
+    <div class="field"><label>Tag</label><div class="chips wrap" id="sf-t">${tage.map(z => `<button class="chip" data-t="${z.datum}" aria-pressed="${z.datum === d.datum}">${tagText(z.datum)}</button>`).join('')}</div></div>
     ${zeitFeld(d, sz)}
     <div class="field"><label>Aufgabe</label><div class="chips wrap" id="sf-a">${aufg.map(a => `<button class="chip${a === EGAL ? ' egal' : ''}" data-a="${esc(a)}" aria-pressed="${wahl === a}">${esc(a)}</button>`).join('')}</div></div>
     ${belegungHtml(d.stand_id, d.datum, sz, d.schicht_id, eigen)}
     ${d.status === 'geplant' ? '<p class="muted" style="margin:0">Änderung als Wechsel · die Standleitung bestätigt</p>' : ''}
     ${ui.sfFehler ? `<p class="err">${esc(ui.sfFehler)}</p>` : ''}
-    <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.schicht_id && d.status === 'geplant' ? `<button class="btn ghost sm danger-t" data-x="sdel">${leitet(d.standAlt || d.stand_id) ? 'Löschen' : 'Löschen anfragen'}</button>` : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">${d.anfrage ? 'Anfragen' : d.schicht_id ? (d.status === 'geplant' ? 'Wechsel anfragen' : 'Ändern') : 'Eintragen'}</button></div></div>`;
+    <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.schicht_id && d.status === 'geplant' ? `<button class="btn ghost sm danger-t" data-x="sdel">${planLeitet(d.standAlt || d.stand_id) ? 'Löschen' : 'Löschen anfragen'}</button>` : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">${d.schicht_id ? (d.status === 'geplant' ? 'Wechsel anfragen' : 'Ändern') : 'Eintragen'}</button></div></div>`;
 }
 const EGAL = 'Egal';
 function bindEintragForm(f) {
@@ -308,7 +300,7 @@ function bindEintragForm(f) {
   const del = f.querySelector('[data-x="sdel"]');
   if (del)
     del.addEventListener('click', () => {
-      const direkt = leitet(d.standAlt || d.stand_id);
+      const direkt = planLeitet(d.standAlt || d.stand_id);
       aktion('schicht_loeschen', Object.assign({ schicht_id: d.schicht_id }, direkt ? {} : { anfrage: true }));
       ui.sf = null;
       render();
@@ -325,27 +317,20 @@ function bindEintragForm(f) {
       von: d.von,
       bis: d.bis,
       aufgabe: d.aufgabe,
-      benutzer_id: S.user.benutzer_id,
-      anfrage: !!d.anfrage
+      benutzer_id: S.user.benutzer_id
     };
     if (wechsel) schicht.ersetzt = d.schicht_id;
     ui.sfFehler = !d.von || !d.bis || toMin(d.bis) <= toMin(d.von) ? 'Zeiten prüfen.' : null;
     if (ui.sfFehler) return render();
-    const alte = ueberschneidungen(S.user.benutzer_id, d.datum, d.von, d.bis, [d.schicht_id]);
+    const alte = ueberschneidungen(S.user.benutzer_id, d.datum, d.von, d.bis, [d.schicht_id], d.stand_id);
     if (alte.length) {
       ui.konflikt = { schicht, alte, name: S.user.name, form: 'sf' };
       return go('konflikt');
     }
     aktion('schicht_speichern', { schicht });
-    const anfrage = d.anfrage;
     ui.sf = null;
-    if (anfrage) {
-      home();
-      toast('Anfrage gesendet · die Standleitung bestätigt');
-    } else {
-      render();
-      toast(wechsel ? 'Wechsel angefragt' : leitet(d.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
-    }
+    render();
+    toast(wechsel ? 'Wechsel angefragt' : planLeitet(d.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
   });
 }
 
@@ -371,12 +356,15 @@ function planTage() {
     )
     .filter((d, i, a) => a.indexOf(d) === i);
 }
-function ueberschneidungen(benutzerId, datum, von, bis, ausser) {
-  const aus = [].concat(ausser || []);
+/* Doppelt eingeteilt: selber Stand oder anderer Markt; andere Stände desselben Markts sind erlaubt */
+function ueberschneidungen(benutzerId, datum, von, bis, ausser, sid) {
+  const aus = [].concat(ausser || []),
+    markt = sid && (stand(sid) || {}).markt_id;
   return (D.schichten || []).filter(
     s =>
       benutzerId &&
       s.benutzer_id === benutzerId &&
+      !(markt && s.stand_id !== sid && (stand(s.stand_id) || {}).markt_id === markt) &&
       !aus.includes(s.schicht_id) &&
       s.datum === datum &&
       s.status !== 'abgelehnt' &&
@@ -451,7 +439,7 @@ function konfliktLoesen() {
   ui.konflikt = null;
   ui.overlay = null;
   render();
-  toast(p.anfrage ? 'Wechsel angefragt' : leitet(k.schicht.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
+  toast(p.anfrage ? 'Wechsel angefragt' : planLeitet(k.schicht.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
 }
 OV.konflikt = {
   titel: () => 'Schon eingeteilt',
@@ -481,7 +469,7 @@ OV.konflikt = {
 P.plan = {
   stand: false,
   eltern: () => (ui.planStand ? 'struktur' : null),
-  titel: () => (leitet(planSid()) ? 'Personal' : 'Schichtplan') + (ui.planStand ? ' · ' + standName(ui.planStand) : ''),
+  titel: () => (planLeitet(planSid()) ? 'Personalplan' : 'Schichtplan') + (ui.planStand ? ' · ' + standName(ui.planStand) : ''),
   open: data => {
     if (!(data && data.zurueck)) ui.planStand = (data && data.stand_id) || null;
     if (!planSid() || !stand(planSid())) {
@@ -499,7 +487,7 @@ P.plan = {
   body: () => {
     if (!planSid()) return listeLeer('Erst einen Stand wählen');
     const st = stand(planSid()),
-      l = leitet(planSid()),
+      l = planLeitet(planSid()),
       tage = planTage(),
       tag = ui.planTag;
     const sz = (st.standzeiten || []).find(z => z.datum === tag);
@@ -566,7 +554,7 @@ P.plan = {
         }</div>
       <div class="acts"><button class="btn ghost sm" data-x="kabbr">Abbrechen</button><button class="btn sm" style="margin-left:auto" data-x="kok" ${ui.planKopie.nach ? '' : 'disabled'}>Kopieren</button></div></div>`
       : '';
-    return `${l ? `<div class="pknoepfe"><button class="btn ghost" data-nav data-pcode>${I.key}<span>Code erzeugen</span></button><button class="btn ghost" data-nav data-peinl>${I.user}<span>Person einladen</span></button></div>` : ''}
+    return `${l && kann('einladen') ? `<div class="pknoepfe"><button class="btn ghost" data-nav data-peinl>${I.user}<span>Person einladen</span></button></div>` : ''}
       ${tage.length > 1 ? `<div class="chips daytabs">${tage.map(t => `<button class="chip" data-tag="${t}" aria-pressed="${t === tag}">${tagText(t)}</button>`).join('')}</div>` : ''}
       <p class="muted" style="margin:0">${fmtDate(tag)}${sz ? ' · Stand ' + sz.von + '–' + sz.bis : ''}</p>
       ${kopie}${abdeckung}
@@ -576,7 +564,7 @@ P.plan = {
   leiste: () =>
     ui.planForm || ui.planKopie || !planSid()
       ? ''
-      : `${leitet(planSid()) && (D.schichten || []).some(s => s.stand_id === planSid() && s.datum === ui.planTag && s.status === 'geplant') ? '<button class="btn ghost" data-kopie>Tag kopieren</button>' : ''}<button class="btn" data-neu>${leitet(planSid()) ? 'Schicht hinzufügen' : 'Mich eintragen'}</button>`,
+      : `${planLeitet(planSid()) && (D.schichten || []).some(s => s.stand_id === planSid() && s.datum === ui.planTag && s.status === 'geplant') ? '<button class="btn ghost" data-kopie>Tag kopieren</button>' : ''}<button class="btn" data-neu>${planLeitet(planSid()) ? 'Schicht hinzufügen' : 'Mich eintragen'}</button>`,
   bind: root => {
     root.querySelectorAll('[data-tag]').forEach(b =>
       b.addEventListener('click', () => {
@@ -586,8 +574,6 @@ P.plan = {
         render();
       })
     );
-    const pc = root.querySelector('[data-pcode]');
-    if (pc) pc.addEventListener('click', () => go('code'));
     const pe = root.querySelector('[data-peinl]');
     if (pe) pe.addEventListener('click', () => go('einladen'));
     const kb = root.querySelector('[data-kopie]');
@@ -646,7 +632,7 @@ P.plan = {
         const ja = !!b.dataset.ok,
           [id, st] = (b.dataset.ok || b.dataset.no).split('|');
         const s = D.schichten.find(x => x.schicht_id === id);
-        if (ja && s && ueberschneidung(s.benutzer_id, s.datum, s.von, s.bis, [s.schicht_id, s.ersetzt]))
+        if (ja && s && ueberschneidung(s.benutzer_id, s.datum, s.von, s.bis, [s.schicht_id, s.ersetzt], s.stand_id))
           return toast(esc(s.name) + ' ist zu dieser Zeit schon eingeteilt');
         aktion('hinweis_aktion', { typ: st === 'vorgeschlagen' ? 'schicht' : 'verknuepfung', id, aktion2: ja ? 'ja' : 'nein' });
         render();
@@ -658,8 +644,10 @@ P.plan = {
 };
 function schichtForm() {
   const d = ui.planForm,
-    l = leitet(planSid()),
+    l = planLeitet(planSid()),
     st = stand(planSid());
+  // Neue Schicht: auch an weiteren Ständen desselben Markts (die Person wechselt selbst)
+  const weitere = l && !d.schicht_id ? STAENDE().filter(x => x.markt_id === st.markt_id && x.stand_id !== st.stand_id && planLeitet(x.stand_id)) : [];
   const sz = (st.standzeiten || []).find(z => z.datum === ui.planTag) || { von: '10:00', bis: '14:00' };
   const tagSchichten = (D.schichten || []).filter(s => s.datum === ui.planTag && s.status !== 'abgelehnt' && s.schicht_id !== d.schicht_id);
   const gid = (marktVon(st) || {}).gruppe_id;
@@ -690,6 +678,7 @@ function schichtForm() {
     }
     ${zeitFeld(d, sz)}
     <div class="field"><label>Aufgabe</label><div class="chips wrap" id="sf-a">${aufg.map(a => `<button class="chip" data-a="${esc(a)}" aria-pressed="${(d.aufgabe || aufg.find(x => x !== 'Standleitung')) === a}">${esc(a)}</button>`).join('')}</div></div>
+    ${weitere.length && d.modus !== 'p' ? `<div class="field"><label>Auch an</label><div class="chips wrap" id="sf-w">${weitere.map(x => `<button class="chip" data-w="${esc(x.stand_id)}" aria-pressed="${(d.weitere || []).includes(x.stand_id)}">${esc(x.name)}</button>`).join('')}</div></div>` : ''}
     ${ui.planFehler ? `<p class="err">${esc(ui.planFehler)}</p>` : ''}
     <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.schicht_id ? `<button class="btn ghost sm danger-t" data-x="del">Löschen</button>` : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">${l ? 'Speichern' : d.schicht_id ? 'Ändern' : 'Vorschlagen'}</button></div></div>`;
 }
@@ -724,6 +713,15 @@ function bindSchichtForm(f) {
       f.querySelectorAll('#sf-a button').forEach(x => x.setAttribute('aria-pressed', x === b));
     })
   );
+  f.querySelectorAll('#sf-w [data-w]').forEach(b =>
+    b.addEventListener('click', () => {
+      const w = (d.weitere = d.weitere || []),
+        i = w.indexOf(b.dataset.w);
+      if (i >= 0) w.splice(i, 1);
+      else w.push(b.dataset.w);
+      b.setAttribute('aria-pressed', i < 0);
+    })
+  );
   f.querySelector('[data-x="abbr"]').addEventListener('click', () => {
     ui.planForm = null;
     ui.planFehler = null;
@@ -739,7 +737,7 @@ function bindSchichtForm(f) {
     });
   f.querySelector('[data-x="spe"]').addEventListener('click', () => {
     erfassen();
-    const l = leitet(planSid());
+    const l = planLeitet(planSid());
     const schicht = {
       schicht_id: d.schicht_id || uid().replace(/-/g, '').slice(0, 10),
       stand_id: planSid(),
@@ -752,7 +750,10 @@ function bindSchichtForm(f) {
     else if (d.modus === 'p') {
       schicht.platzhalter = (d.name || '').replace(/\s+/g, ' ');
       schicht.benutzer_id = '';
-    } else schicht.benutzer_id = d.benutzer_id;
+    } else {
+      schicht.benutzer_id = d.benutzer_id;
+      if (!d.schicht_id && (d.weitere || []).length) schicht.staende = [planSid()].concat(d.weitere);
+    }
     const fehler =
       !schicht.von || !schicht.bis || toMin(schicht.bis) <= toMin(schicht.von)
         ? 'Zeiten prüfen.'
@@ -766,11 +767,11 @@ function bindSchichtForm(f) {
       return render();
     }
     const person = (D.personen || []).find(p => p.benutzer_id === schicht.benutzer_id);
-    if (schicht.aufgabe === 'Standleitung' && (d.modus === 'p' || !person || ROLLEN[person.rolle] < 2)) {
+    if (schicht.aufgabe === 'Standleitung' && (d.modus === 'p' || !person || !person.leitung)) {
       ui.rollePerson = d.modus === 'p' ? null : person;
       return go('rolle');
     }
-    const alte = ueberschneidungen(schicht.benutzer_id, schicht.datum, schicht.von, schicht.bis, schicht.schicht_id);
+    const alte = ueberschneidungen(schicht.benutzer_id, schicht.datum, schicht.von, schicht.bis, schicht.schicht_id, schicht.stand_id);
     if (alte.length) {
       ui.konflikt = { schicht, alte, name: person ? person.name : S.user.name, form: 'planForm' };
       return go('konflikt');
@@ -785,7 +786,6 @@ function bindSchichtForm(f) {
 
 /* ---------- Zu bestätigen ---------- */
 const HINWEIS_KNOEPFE = {
-  registrierung: ['Freigeben', 'Ablehnen'],
   bon: ['Bestätigen', 'Stornieren'],
   ausverkauft: ['Bleibt aus', 'Wieder da'],
   schicht: ['Bestätigen', 'Ablehnen'],
@@ -800,8 +800,7 @@ const HINWEIS_KNOEPFE = {
 const HINWEIS_TITEL = {
   verantwortung: 'Verantwortung',
   schichtloeschen: 'Schicht löschen',
-  registrierung: 'Registrierungen',
-  schicht: 'Schichten und Zugang',
+  schicht: 'Schichten',
   verknuepfung: 'Platzhalter zuordnen',
   aenderung: 'Änderungsvorschläge',
   produktaenderung: 'Produktänderungen',
@@ -820,17 +819,14 @@ function vergleichHtml(h) {
   return `<div class="vergleich">${h.bild_neu ? `<div><small>Bisher</small>${bild(h.bild_alt)}</div><span class="pfeil">→</span><div><small>Neu</small>${bild(h.bild_neu)}</div>` : ''}
     ${h.preis !== null && h.preis !== undefined ? `<div class="vpreis"><small>Preis</small><b class="num">${p ? eur(p.preis) + ' → ' : ''}${eur(h.preis)}</b></div>` : ''}</div>`;
 }
-/* Wer schreiben darf: Admins an alle, Verantwortliche an ihre Leute */
+/* Wer schreiben darf: Admins an alle, mit Recht „Nachrichten senden“ an die Leute der Märkte und Stände, die man einrichtet */
 function schreibZiele() {
-  if (rang() >= 4) return null;
-  const ich = S.user.benutzer_id,
-    v = (D && D.verantwortung) || {};
-  return Object.keys(v)
-    .filter(k => v[k].includes(ich))
-    .map(k => {
-      const [art, ref] = k.split(':');
-      return { art, ref, name: art === 'markt' ? (MAERKTE().find(m => m.markt_id === ref) || {}).name || '' : standName(ref) };
-    })
+  if (kann('admin')) return null;
+  if (!kann('nachrichten')) return [];
+  const rr = (D && D.rechte) || {};
+  return (rr.markt_aendern || [])
+    .map(ref => ({ art: 'markt', ref, name: (MAERKTE().find(m => m.markt_id === ref) || {}).name || '' }))
+    .concat((rr.stand_aendern || []).map(ref => ({ art: 'stand', ref, name: standName(ref) })))
     .filter(z => z.name);
 }
 const darfSchreiben = () => {
@@ -860,8 +856,7 @@ P.hinweise = {
       <span class="muted vorz">${esc(h.text)}${h.stand ? ' · ' + esc(h.stand) : ''}</span>
       <div class="acts"><button class="btn sm" data-h="${D.hinweise.indexOf(h)}" data-a="ja">${HINWEIS_KNOEPFE[h.typ][0]}</button><button class="btn ghost sm" data-h="${D.hinweise.indexOf(h)}" data-a="nein">${HINWEIS_KNOEPFE[h.typ][1]}</button></div>
       ${h.typ === 'produktaenderung' && (h.bild_neu || (h.preis !== null && h.preis !== undefined)) ? vergleichHtml(h) : ''}
-      ${(h.typ === 'produkt' || h.typ === 'produktaenderung') && !h.fremd ? `<div class="acts"><button class="btn ghost sm" data-hb="${D.hinweise.indexOf(h)}">${I.edit}<span>Bearbeiten</span></button></div>` : ''}
-      ${h.typ === 'bon' && h.freigabe ? `<div class="acts"><button class="btn blue sm" data-h="${D.hinweise.indexOf(h)}" data-a="freigeben">Für heute freigeben</button><button class="btn ghost sm danger-t" data-h="${D.hinweise.indexOf(h)}" data-a="sperren">Sperren</button></div>` : ''}</div>`;
+      ${(h.typ === 'produkt' || h.typ === 'produktaenderung') && !h.fremd ? `<div class="acts"><button class="btn ghost sm" data-hb="${D.hinweise.indexOf(h)}">${I.edit}<span>Bearbeiten</span></button></div>` : ''}</div>`;
     const todo = Object.keys(HINWEIS_TITEL)
       .filter(t => l.some(h => h.typ === t))
       .map(
@@ -981,7 +976,7 @@ P.rundschreiben = {
       z !== null
         ? z.map(x => [x.art + ':' + x.ref, (x.art === 'markt' ? 'Markt ' : 'Stand ') + x.name])
         : r.art === 'rolle'
-          ? Object.keys(ROLLEN).map(x => [x, x])
+          ? ROLLEN.map(x => [x, x])
           : r.art === 'gruppe'
             ? GRUPPEN_L().map(g => [g.gruppe_id, g.name])
             : r.art === 'markt'
@@ -1275,7 +1270,7 @@ P.vorlagen = {
   body: () => {
     if (ui.vl) return vorlageForm();
     const l = D.vorlagen || [];
-    const darf = v => v.eigen || (v.typ === 'global' && rang() >= 3);
+    const darf = v => v.eigen || (v.typ === 'global' && !!R().markt);
     const zeile = v =>
       `<button class="prow" ${darf(v) ? `data-ved="${esc(v.vorlage_id)}"` : 'disabled'}><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Punkte${v.basis_id ? ' · erweitert ' + esc((l.find(x => x.vorlage_id === v.basis_id) || {}).name || '') : ''}</small></span></button>`;
     return `<h3 class="sub">Global</h3>${
@@ -1294,7 +1289,7 @@ P.vorlagen = {
   leiste: () =>
     ui.vl
       ? ''
-      : `${rang() >= 3 ? '<button class="btn ghost" data-neu="global">Neue globale</button>' : ''}<button class="btn" data-neu="individuell">Neue eigene</button>`,
+      : `${R().markt ? '<button class="btn ghost" data-neu="global">Neue globale</button>' : ''}<button class="btn" data-neu="individuell">Neue eigene</button>`,
   bind: root => {
     root.querySelectorAll('[data-neu]').forEach(b =>
       b.addEventListener('click', () => {
@@ -1413,7 +1408,7 @@ P.auswertung = {
   key: 'auswertung',
   titel: 'Auswertung',
   open: () => {
-    if (rang() < 3) return 'heute';
+    if (!kann('auswertung')) return 'profil';
     const st = stand();
     ui.aw = ui.aw || { markt: st ? st.markt_id : '', tag: 'gesamt' };
     if (L.auswertung && L.auswertung.markt && L.auswertung.markt.markt_id !== ui.aw.markt) L.auswertung = null;
@@ -1520,173 +1515,52 @@ function awCsv(x) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/* ---------- Heute am Stand: das Wichtigste für die Standleitung auf einen Blick ---------- */
-P.heute = {
-  stand: true,
-  titel: () => standName(),
-  open: () => {
-    if (!leitet()) return 'schichten';
-  },
-  body: () => {
-    const st = stand(),
-      t = today(),
-      m = nowMin();
-    const sz = (st.standzeiten || []).find(z => z.datum === t);
-    const heute = (D.schichten || [])
-      .filter(s => s.stand_id === S.stand_id && s.datum === t && s.status !== 'abgelehnt')
-      .sort((a, b) => a.von.localeCompare(b.von));
-    const jetzt = heute.filter(s => s.status === 'geplant' && toMin(s.von) <= m && toMin(s.bis) > m);
-    const bald = heute.filter(s => s.status === 'geplant' && toMin(s.von) > m && toMin(s.von) <= m + 120);
-    const gaps = sz
-      ? luecken(
-          heute.filter(s => s.status === 'geplant'),
-          sz
-        ).filter(g => toMin(g[1]) > m)
-      : [];
-    const offen = eigeneHinweise().filter(h => h.stand === st.name);
-    const aus = sortimentFor(st).filter(p => availOf(st.stand_id, p.produkt_id) !== 'verfuegbar');
-    const ck = ((D && D.checklisten) || []).filter(c => c.art === 'stand' && c.ref_id === st.stand_id);
-    const person = s => `<div class="hzeile"><b>${esc(s.name)}</b><span>${esc(s.aufgabe)} · ${s.von}–${s.bis}</span></div>`;
-    return `${!sz ? '<div class="banner">Heute keine Standzeit</div>' : ''}
-      ${offen.length ? `<button class="hkarte warn" data-nav data-hz="hinweise"><b>${offen.length}</b><span>zu bestätigen</span>${I.back}</button>` : ''}
-      <h3 class="sub">Jetzt da</h3>${jetzt.map(person).join('') || '<p class="muted" style="margin:0">Niemand</p>'}
-      ${bald.length ? `<h3 class="sub">Gleich</h3>${bald.map(person).join('')}` : ''}
-      ${gaps.length ? `<h3 class="sub">Niemand eingeteilt</h3><div class="vlist">${gaps.map(g => `<span class="pill st">${g[0]}–${g[1]}</span>`).join('')}</div>` : ''}
-      ${aus.length ? `<h3 class="sub">Nicht verfügbar</h3>${aus.map(p => `<div class="hzeile"><b>${esc(p.name)}</b><span>${availOf(st.stand_id, p.produkt_id) === 'nicht_da' ? 'ausgeblendet' : 'ausverkauft'}</span><button class="mini-btn" data-wieder="${esc(p.produkt_id)}">Wieder da</button></div>`).join('')}` : ''}
-      <div class="menu">
-        <button class="item" data-nav data-hz="plan"><span class="ic">${I.users}</span><span>Personal</span></button>
-        <button class="item" data-nav data-hz="checkliste"><span class="ic">${I.list}</span><span>Checkliste</span>${ck.length ? `<small style="margin-left:auto">${ck.filter(c => c.erledigt).length}/${ck.length}</small>` : ''}</button>
-        <button class="item" data-nav data-hz="standbons"><span class="ic">${I.receipt}</span><span>Bons verwalten</span></button>
-        <button class="item" data-nav data-hz="standedit"><span class="ic">${I.edit}</span><span>Stand einrichten</span></button>
-        ${rang() >= 3 ? `<button class="item" data-nav data-hz="struktur"><span class="ic">${I.pin}</span><span>Märkte & Stände</span></button>` : ''}
-      </div>`;
-  },
-  bind: root => {
-    root.querySelectorAll('[data-hz]').forEach(b => b.addEventListener('click', () => go(b.dataset.hz)));
-    root.querySelectorAll('[data-wieder]').forEach(b =>
-      b.addEventListener('click', () => {
-        enqueue('Verfuegbarkeit', {
-          stand_id: S.stand_id,
-          produkt_id: b.dataset.wieder,
-          status: 'verfuegbar',
-          geaendert_am: new Date().toISOString()
-        });
-        render();
-        toast('Wieder verfügbar');
-      })
-    );
-  }
-};
-
-/* ---------- Personal: Code erzeugen und Person einladen als Fenster ---------- */
-async function codesLaden() {
-  const sid = planSid();
-  if (!sid || !leitet(sid)) return;
-  try {
-    const r = await api({ aktion: 'personal', stand_id: sid });
-    if (r.ok) {
-      ui.codes = r.codes;
-      if (ui.overlay === 'code') render();
-    }
-  } catch (e) {}
-}
-OV.code = {
-  open: () => {
-    ui.neuerCode = null;
-    ui.codes = null;
-    ui.confirm = null;
-    codesLaden();
-  },
-  titel: () => 'Code · ' + standName(planSid()),
-  body: () => `${ui.neuerCode ? `<div class="codebox"><small>Einmalcode · gilt heute</small><b class="num">${fmtCode(ui.neuerCode)}</b></div>` : ''}
-    ${
-      ui.codes
-        ? ui.codes.length
-          ? ui.codes
-              .slice()
-              .reverse()
-              .map(
-                c => `<div class="card">
-      <div class="hd"><b class="num">${fmtCode(c.code)}</b><span class="pill ${c.entzogen ? 'st' : c.offen ? 'q' : 'ok'}">${c.entzogen ? 'entzogen' : c.offen ? 'offen' : esc(c.eingeloest_name)}</span></div>
-      ${
-        !c.entzogen
-          ? `<div class="acts">${ui.confirm === c.code ? `Entziehen? <button class="btn danger sm" data-entz="${c.code}">Ja</button><button class="btn ghost sm" data-nein>Nein</button>` : `<button class="mini-btn" data-ask="${c.code}">Entziehen</button>`}
-        ${!c.offen ? `<button class="mini-btn" data-plan="${esc(c.benutzer_id)}">In Plan eintragen</button>` : ''}</div>`
-          : ''
-      }</div>`
-              )
-              .join('')
-          : ui.neuerCode
-            ? ''
-            : listeLeer('Heute noch kein Code')
-        : ladeHtml
-    }`,
-  footer: () => `<button class="btn ghost" data-close>Schließen</button><button class="btn" style="flex:1" data-x="neu">Neuen Code erzeugen</button>`,
-  bind: root => {
-    const b = root.querySelector('[data-x="neu"]');
-    b.addEventListener('click', () =>
-      tue(b, async () => {
-        const r = await call({ aktion: 'code_erzeugen', stand_id: planSid() }, true);
-        if (r.ok) {
-          ui.neuerCode = r.code;
-          render();
-          codesLaden();
-        }
-      })
-    );
-    bindConfirm(
-      root,
-      code => {
-        const c = (ui.codes || []).find(x => x.code === code);
-        if (c) c.entzogen = true;
-        render();
-        call({ aktion: 'zugang_entziehen', code }, true).then(codesLaden);
-      },
-      'entz'
-    );
-    root.querySelectorAll('[data-plan]').forEach(x =>
-      x.addEventListener('click', () => {
-        ui.overlay = null;
-        ui.planForm = { benutzer_id: x.dataset.plan, modus: 'b' };
-        render();
-      })
-    );
-  }
-};
+/* ---------- Person einladen: Name, Rolle (nur eigene Rechte), Anpassen ---------- */
 OV.einladen = {
   form: true,
-  open: () => {
-    ui.einladung = null;
+  open: data => {
+    ui.einladung = data && data.link ? data.link : null;
+    ui.einRechte = { rolle: 'Helfer', rechte: null, name: '', gruppe: '' };
   },
   titel: () => 'Person einladen',
   body: () =>
     ui.einladung
-      ? `<div class="card"><b>${esc(ui.einladung.name)}${ui.einladung.gruppe ? ' · ' + esc(ui.einladung.gruppe) : ''}</b><span class="muted">Link gilt 24 Stunden · Freigabe danach über die Glocke</span><div class="linkbox">${esc(ui.einladung.url)}</div></div>`
+      ? `<div class="card"><b>${esc(ui.einladung.name)}${ui.einladung.gruppe ? ' · ' + esc(ui.einladung.gruppe) : ''}</b><span class="muted">Link gilt 7 Tage</span><div class="linkbox">${esc(ui.einladung.url)}</div></div>`
       : `${
-          rang() >= 4 && GRUPPEN_L().length
+          kann('admin') && GRUPPEN_L().length
             ? `<div class="field"><label for="ei-g">${GRUPPE}</label><select id="ei-g">${optionen(
                 GRUPPEN_L().map(g => [g.gruppe_id, g.name]),
-                S.user.gruppe_id
+                ui.einRechte.gruppe || S.user.gruppe_id
               )}</select></div>`
             : ''
         }
-      <div class="field"><label for="ei-n">Name</label><input id="ei-n" autocapitalize="words" autocomplete="off"></div>`,
+      <div class="field"><label for="ei-n">Name</label><input id="ei-n" autocapitalize="words" autocomplete="off" value="${esc(ui.einRechte.name)}"></div>
+      ${kann('vergeben') ? rechteEditor('ei', ui.einRechte) : ''}`,
   footer: () =>
     ui.einladung
-      ? `<button class="btn ghost" data-x="weitere">Weitere</button><button class="btn" style="flex:1" data-x="kopieren">Link kopieren</button>${navigator.share ? '<button class="btn blue" data-x="teilen">Teilen</button>' : ''}`
+      ? `${ui.einladung.weitere === false ? '<button class="btn ghost" data-close>Schließen</button>' : '<button class="btn ghost" data-x="weitere">Weitere</button>'}<button class="btn" style="flex:1" data-x="kopieren">Link kopieren</button>${navigator.share ? '<button class="btn blue" data-x="teilen">Teilen</button>' : ''}`
       : `<button class="btn ghost" data-close>Abbrechen</button><button class="btn" style="flex:1" data-x="erstellen">Link erstellen</button>`,
   bind: root => {
     const x = (k, f) => {
       const b = root.querySelector(`[data-x="${k}"]`);
       if (b) b.addEventListener('click', () => f(b));
     };
+    if (kann('vergeben'))
+      bindRechteEditor(root, 'ei', ui.einRechte, () => {
+        ui.einRechte.name = val(root, '#ei-n');
+        ui.einRechte.gruppe = val(root, '#ei-g');
+      });
     x('erstellen', b => {
       const name = val(root, '#ei-n').replace(/\s+/g, ' ');
       if (name.length < 2) return toast('Name fehlt');
       const gruppe_id = val(root, '#ei-g') || undefined;
       tue(b, async () => {
-        const r = await call({ aktion: 'einladung_erstellen', name, gruppe_id }, true);
+        const r = await call(
+          { aktion: 'einladung_erstellen', name, gruppe_id, rolle: ui.einRechte.rolle, rechte: ui.einRechte.rechte || undefined },
+          true
+        );
         if (r.ok) {
+          L.personen = null;
           ui.einladung = {
             name: r.name,
             url: location.origin + location.pathname + '?e=' + r.token,
@@ -1698,6 +1572,7 @@ OV.einladen = {
     });
     x('weitere', () => {
       ui.einladung = null;
+      ui.einRechte = { rolle: 'Helfer', rechte: null, name: '', gruppe: '' };
       render();
     });
     // Kopieren: nur der Link; Teilen: Text mit Link (iOS kopiert sonst nur den Text)
@@ -1778,7 +1653,7 @@ P.standbons = {
       const bons = bonsMitWartend(x.bons),
         ok = bons.filter(b => b.status === 'ok');
       return (
-        (rang() >= 3
+        (kann('auswertung')
           ? `<div class="stats"><div class="stat"><small>Umsatz</small><b class="num">${eur(ok.reduce((a, b) => a + b.summe, 0))}</b></div><div class="stat"><small>Bons</small><b class="num">${ok.length}</b></div></div>`
           : '') +
         (bons.length
@@ -1837,13 +1712,48 @@ OV.nachtrag = {
       S.nachtrag = { zeit: new Date(d + 'T' + t).toISOString(), stand_id: S.stand_id };
       S.korrektur = null;
       S.cart = {};
-      ui.service = false;
       ui.overlay = null;
       home();
     })
 };
 
 /* ---------- Rückmeldung, Anzeige, Abgleich ---------- */
+/* ---------- Persönlich: alles, was nur einen selbst betrifft ---------- */
+P.profil = {
+  titel: () => S.user.name,
+  body: () => {
+    const item = (k, ic, t, extra) =>
+      `<button class="item" data-pz="${k}"><span class="ic">${ic}</span><span>${esc(t)}</span>${extra || ''}</button>`;
+    const n = meineAufgaben().length;
+    return `<p class="muted" style="margin:0">${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</p>
+      <div class="menu">
+        ${item('bons', I.receipt, 'Meine Bons')}
+        ${item('schichten', I.clock, 'Meine Schichten')}
+        ${n ? item('aufgaben', I.list, 'Meine Aufgaben', `<span class="dbadge">${n}</span>`) : ''}
+        ${meineProdukte().length ? item('~meine', I.tag, 'Meine Produkte') : ''}
+        ${item('staende', I.pin, 'Stand wählen')}
+      </div>
+      <div class="menu">
+        ${item('anzeige', I.eye, 'Anzeige')}
+        ${item('feedback', I.chat, 'Rückmeldung')}
+        ${item('~logout', I.out, 'Abmelden')}
+      </div>`;
+  },
+  bind: root =>
+    root.querySelectorAll('[data-pz]').forEach(b =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.pz;
+        if (k === '~meine') return produkteOeffnen('meine');
+        if (k === '~logout') {
+          if (VORSCHAU) return uebungBeenden(false);
+          if (S.queue.length && !confirmLogout()) return;
+          return logout();
+        }
+        go(k);
+      })
+    )
+};
+
 P.feedback = {
   form: true,
   verwerfen: () => {
