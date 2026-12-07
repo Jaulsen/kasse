@@ -77,40 +77,21 @@ const MK2 = A(F, { aktion: 'markt_speichern', markt: { name: 'Basar', datum_von:
 const S3 = A(F, { aktion: 'stand_speichern', stand: { markt_id: MK2, name: 'Basar', standzeiten: z } }).stand_id;
 ok(!A(S, { aktion: 'markt_speichern', markt: { name: 'Neu' } }).ok, 'Ohne Recht keine Märkte anlegen');
 ok(A(M, { aktion: 'stammdaten' }, false).rechte.stand_aendern.includes(S1), 'Marktleitung richtet Stände ein');
-r = A(M, {
-  aktion: 'schicht_speichern',
-  schicht: { staende: [S1, S2], datum: heute, von: '08:00', bis: '10:00', aufgabe: 'Kasse', benutzer_id: L.benutzer_id }
-});
-ok(r.ok && r.schicht_ids.length === 2, 'Eine Schicht für zwei Stände');
+r = A(M, { aktion: 'schicht_speichern', schicht: { markt_id: MK, datum: heute, ganz: true, benutzer_id: L.benutzer_id } });
+ok(r.ok, 'Eingeteilt für den Markt, ohne Stand');
 let st = A(L, { aktion: 'stammdaten' }, false);
-ok(st.zugang[S1] === heute && st.zugang[S2] === heute, 'Kassieren an beiden Ständen, den ganzen Tag');
+ok(st.zugang[S1] === heute && st.zugang[S2] === heute, 'Kassieren an allen Ständen des Markts, den ganzen Tag');
 ok(
-  !A(M, {
-    aktion: 'schicht_speichern',
-    schicht: { staende: [S1, S3], datum: heute, von: '12:00', bis: '13:00', aufgabe: 'Kasse', benutzer_id: L.benutzer_id }
-  }).ok,
-  'Nur Stände eines Markts'
-);
-ok(
-  !A(F, {
-    aktion: 'schicht_speichern',
-    schicht: { stand_id: S3, datum: heute, von: '09:00', bis: '11:00', aufgabe: 'Kasse', benutzer_id: L.benutzer_id }
-  }).ok,
+  !A(F, { aktion: 'schicht_speichern', schicht: { stand_id: S3, datum: heute, ganz: false, von: '09:00', bis: '11:00', benutzer_id: L.benutzer_id } })
+    .ok,
   'Anderer Markt zur selben Zeit: abgelehnt'
-);
-ok(
-  !A(M, {
-    aktion: 'schicht_speichern',
-    schicht: { stand_id: S1, datum: heute, von: '09:00', bis: '11:00', aufgabe: 'Waffeln', benutzer_id: L.benutzer_id }
-  }).ok,
-  'Selber Stand zur selben Zeit: abgelehnt'
 );
 
 // --- Kassieren nur mit Recht ---
 A(M, { aktion: 'benutzer_aendern', ziel_id: H.benutzer_id, rolle: 'Helfer', rechte: {} });
 A(M, {
   aktion: 'schicht_speichern',
-  schicht: { stand_id: S1, datum: heute, von: '08:00', bis: '10:00', aufgabe: 'Kasse', benutzer_id: H.benutzer_id }
+  schicht: { stand_id: S1, datum: heute, ganz: false, von: '08:00', bis: '10:00', benutzer_id: H.benutzer_id }
 });
 ok(!Object.keys(A(H, { aktion: 'stammdaten' }, false).zugang).length, 'Ohne Recht Kassieren kein Zugang');
 const bon = (id, who) => ({
@@ -152,38 +133,15 @@ ok(
 );
 ok(!A(M, { aktion: 'benutzer_umbenennen', ziel_id: H.benutzer_id, name: 'Hugo B' }).ok, 'Umbenennen nur Admin');
 ok(!A(M, { aktion: 'benutzer_loeschen', ziel_id: H.benutzer_id }).ok, 'Löschen nur Admin');
-// Standleitung als Schichtaufgabe nur für Personen mit Leitungsrechten
-ok(
-  !A(M, {
-    aktion: 'schicht_speichern',
-    schicht: { stand_id: S2, datum: heute, von: '12:00', bis: '13:00', aufgabe: 'Standleitung', benutzer_id: H.benutzer_id }
-  }).ok,
-  'Standleitung-Schicht nur mit Leitungsrechten'
-);
 // Glocke: Bon-Hinweise nur mit Recht „Bons verwalten“
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: S1, ziel_id: L.benutzer_id, an: true });
 ok(!A(L, { aktion: 'hinweise' }, false).hinweise.some(h => h.typ === 'bon'), 'Ohne „Bons verwalten“ keine Bon-Hinweise');
 ok(!A(L, { aktion: 'hinweis_aktion', typ: 'bon', id: 'K1', aktion2: 'ja' }).ok, 'und keine Bestätigung');
-ok(A(L, { aktion: 'plan', stand_id: S1 }, false).leitung, 'Personalplan mit Recht');
-// Schicht mit eigener ID für mehrere Stände (Warteschlange): IDs ID, IDm1; Wiederholung ohne Doppelte
-const q = (who, id, d) =>
-  call(
-    {
-      aktion: 'sync',
-      benutzer_id: who.benutzer_id,
-      geraet_id: who.geraet_id,
-      eintraege: [{ id, typ: 'Aktion', benutzer_id: who.benutzer_id, t: Date.now(), data: d }]
-    },
-    true
-  );
-const sm = {
-  aktion: 'schicht_speichern',
-  schicht: { schicht_id: 'mx1', staende: [S1, S2], datum: heute, von: '16:00', bis: '18:00', aufgabe: 'Kasse', benutzer_id: M.benutzer_id }
-};
-q(M, 'w1', sm);
-q(M, 'w2', sm);
-const mx = store['Schichten']
-  .slice(1)
-  .filter(z => /^mx1/.test(z[0]))
-  .map(z => z[0] + ':' + z[1]);
-ok(mx.length === 2 && mx.includes('mx1:' + S1) && mx.includes('mx1m1:' + S2), 'Mehrere Stände mit eigener ID, keine Doppelten: ' + mx.join(','));
+ok(
+  A(L, { aktion: 'schicht_speichern', schicht: { markt_id: MK, stand_id: S1, datum: heute, ganz: true, benutzer_id: H.benutzer_id } }).ok,
+  'Personalplan mit Recht: Stand zuordnen'
+);
+ok(
+  !A(H, { aktion: 'schicht_speichern', schicht: { markt_id: MK, datum: heute, ganz: true, benutzer_id: L.benutzer_id } }).ok,
+  'Ohne Recht keine anderen eintragen'
+);

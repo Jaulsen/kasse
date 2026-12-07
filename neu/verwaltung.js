@@ -408,7 +408,9 @@ P.struktur = {
         }
       })
     );
-    root.querySelectorAll('[data-spl]').forEach(b => b.addEventListener('click', () => go('plan', { stand_id: b.dataset.spl })));
+    root
+      .querySelectorAll('[data-spl]')
+      .forEach(b => b.addEventListener('click', () => go('plan', { markt_id: (stand(b.dataset.spl) || {}).markt_id })));
     root.querySelectorAll('[data-mned]').forEach(b =>
       b.addEventListener('click', () => {
         ui.neuMarkt = b.dataset.mned;
@@ -1531,7 +1533,7 @@ P.einstellungen = {
       <h3 class="sub">Werkzeuge</h3>
       <div class="menu"><button class="item" data-go="kategorien"><span class="ic">${I.list}</span><span>Kategorien</span></button>
         <button class="item" data-go="personenadmin"><span class="ic">${I.users}</span><span>Personen verwalten</span></button>
-        <button class="item" data-go="esaufgaben"><span class="ic">${I.cal}</span><span>Aufgaben im Personalplan</span></button><button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
+<button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
         <button class="item" data-go="lasttest"><span class="ic">${I.chart}</span><span>Lasttest</span></button><button class="item" data-go="saison"><span class="ic">${I.box}</span><span>Saison abschließen</span></button></div>`;
   },
   leiste: () => (ui.es ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
@@ -1639,91 +1641,9 @@ function esLaden(x) {
     scheine: String(x.schnellbetraege || '0,5;1;2;5;10;20;50')
       .split(';')
       .map(v => Math.round(parseFloat(v.replace(',', '.')) * 100) / 100)
-      .filter(n => n > 0),
-    aufgaben: String(x.aufgaben || '')
-      .split(/[;,]/)
-      .map(a => a.trim())
-      .filter(a => a && a !== 'Standleitung')
+      .filter(n => n > 0)
   };
 }
-
-/* ---------- Aufgaben im Personalplan (Admin) ---------- */
-P.esaufgaben = {
-  form: true,
-  eltern: 'einstellungen',
-  key: 'einstellungen',
-  titel: 'Aufgaben im Personalplan',
-  open: () => {
-    ui.auf = null;
-    const f = x => {
-      ui.auf = String(x.aufgaben || '')
-        .split(/[;,]/)
-        .map(a => a.trim())
-        .filter(a => a && a !== 'Standleitung');
-    };
-    if (L.einstellungen && L.einstellungen.ok) f(L.einstellungen.einstellungen);
-    laden('einstellungen', { aktion: 'einstellungen_admin' }).then(r => {
-      if (r.ok && !ui.auf) {
-        f(r.einstellungen);
-        render();
-      }
-    });
-  },
-  body: () =>
-    !ui.auf
-      ? ladeHtml
-      : `<div class="vrow fest"><input value="Standleitung" disabled aria-label="Standleitung"><span></span><span></span></div>
-    ${ui.auf.map((a, i) => `<div class="vrow aufg"><input data-ax="${i}" value="${esc(a)}" aria-label="Aufgabe ${i + 1}"><button class="mini-btn" data-auf="${i}" aria-label="nach oben" ${i ? '' : 'disabled'}>↑</button><button class="del" data-adel="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
-    <button class="mini-btn" style="margin:0;align-self:flex-start" data-aadd>+ Aufgabe</button>`,
-  leiste: () => (ui.auf ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
-  bind: root => {
-    const e = ui.auf;
-    if (!e) return;
-    const erfassen = () => {
-      const l = [...root.querySelectorAll('[data-ax]')].map(x => x.value.trim());
-      e.length = 0;
-      e.push(...l);
-    };
-    root.querySelectorAll('[data-adel]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        e.splice(+b.dataset.adel, 1);
-        render();
-      })
-    );
-    root.querySelectorAll('[data-auf]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        const i = +b.dataset.auf;
-        [e[i - 1], e[i]] = [e[i], e[i - 1]];
-        render();
-      })
-    );
-    root.querySelector('[data-aadd]').addEventListener('click', () => {
-      erfassen();
-      e.push('');
-      render();
-      const l = app.querySelectorAll('[data-ax]');
-      l[l.length - 1].focus();
-    });
-    const b = root.querySelector('[data-spe]');
-    b.addEventListener('click', () =>
-      tue(b, async () => {
-        erfassen();
-        const auf = ['Standleitung']
-          .concat(e.map(a => a.replace(/[;,]/g, ' ').trim()).filter(a => a && a !== 'Standleitung' && a !== EGAL))
-          .join(';');
-        const r = await call({ aktion: 'einstellungen_speichern', einstellungen: { aufgaben: auf } }, true);
-        if (r.ok) {
-          if (L.einstellungen && L.einstellungen.einstellungen) L.einstellungen.einstellungen.aufgaben = auf;
-          toast('Gespeichert');
-          gespeichert();
-          sync();
-        }
-      })
-    );
-  }
-};
 
 /* ---------- Änderungslog (Admin) ---------- */
 const LOG_KAT = ['Personen', 'Preise', 'Produkte', 'Stände', 'Märkte', 'Storno', 'Verantwortung'];

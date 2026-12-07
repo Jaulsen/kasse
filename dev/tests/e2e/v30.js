@@ -17,6 +17,8 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   };
   // Helfer
   await start('Helfer');
+  ok(await pg.locator('.mbtn .pill.ok').count() === 2, 'Ohne Stand eingeteilt: Stand wählen, alle markiert');
+  await pg.locator('[data-stand]').first().click(); await W();
   await shot('01_helfer');
   ok(await pg.locator('.banner.uebung').count() === 1, 'Vorschau-Band');
   ok(await pg.evaluate(() => kann('kassieren') && !kann('plan')), 'Helfer: Rechte aus Vorlage');
@@ -27,12 +29,19 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.locator('.drawer [data-dgo="personen"]').count() === 0 && await pg.locator('.drawer [data-produkte]').count() === 0, 'Helfer: kein Personal/Produkte im Menü');
   await pg.click('.drawer .dhead'); await W(); await shot('03_profil');
   ok(await pg.locator('[data-pz="bons"]').count() === 1 && await pg.locator('[data-pz="~logout"]').count() === 1, 'Profil mit persönlichen Punkten');
-  // anderer Stand: ebenfalls eingeteilt -> wechseln
-  await pg.click('[data-pz="staende"]'); await W(); await shot('04_staende');
-  ok(await pg.locator('.pill.ok').count() >= 2, 'Zwei Stände heute eingeteilt');
+  // Meine Schichten: Märkte, dann Tage
+  await pg.click('[data-pz="schichten"]'); await W(); await shot('04_maerkte');
+  ok(await pg.locator('[data-sm]').count() === 1, 'Erst die Märkte');
+  await pg.click('[data-sm]'); await W(); await shot('04a_tage');
+  ok(await pg.locator('.tagkarte').count() === 2 && await pg.locator('.tagkarte.an').count() === 2, 'Dann die Tage, beide eingetragen');
+  await pg.locator('.tagkarte').nth(1).locator('[data-tz$="|0"]').click(); await W(); await idle(); await W();
+  ok(await pg.locator('.tagkarte').nth(1).locator('input[type=time]').count() === 2, 'Zeitfenster je Tag');
+  await pg.locator('.tagkarte').nth(1).locator('[data-tg]').click(); await W(); await idle(); await W();
+  ok(await pg.locator('.tagkarte.an').count() === 1, 'Tag austragen');
+  await pg.evaluate(() => go('staende')); await W();
+  ok(await pg.locator('.pill.ok').count() >= 2, 'Ohne Stand: an allen Ständen des Markts eingeteilt');
   // nicht eingeteilt: nur ansehen
-  await pg.evaluate(async () => { const sh = window.DEMO_SERVER; sh.call({ aktion: 'schicht_loeschen', schicht_id: 'ue5', benutzer_id: 'u-zen', geraet_id: 'x' }, true); });
-  await pg.evaluate(async () => { const st = STAENDE().find(s => s.name === 'Zweiter Stand'); D.schichten = D.schichten.filter(s => s.schicht_id !== 'ue5'); S.zugang = {}; standWaehlen(st.stand_id); });
+  await pg.evaluate(() => { D.schichten = D.schichten.filter(s => s.benutzer_id !== S.user.benutzer_id || s.datum !== today()); S.zugang = {}; standWaehlen(STAENDE().find(s => s.name === 'Zweiter Stand').stand_id); });
   await W(); await shot('04b_ansehen');
   ok(await pg.locator('.banner', { hasText: 'Nur ansehen' }).count() === 1 && await pg.locator('[data-pay]').count() === 0, 'Nicht eingeteilt: nur ansehen');
   await pg.click('.grid .tile'); await W();
@@ -73,10 +82,19 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.evaluate(() => go('einstellungen')); await W(800);
   ok(await pg.locator('[data-go="personenadmin"]').count() === 1, 'Personen verwalten in den Einstellungen');
   await pg.click('[data-go="personenadmin"]'); await pg.waitForSelector('[data-uo]'); await W(); await shot('11_personenadmin');
-  // Personalplan: mehrere Stände
-  await pg.evaluate(() => go('plan')); await W(800);
-  await pg.click('[data-neu]'); await W(); await shot('12_plan_neu');
-  ok(await pg.locator('#sf-w [data-w]').count() === 1, 'Auch an weiteren Ständen eintragen');
+  // Personalplan: Tabelle über die Markttage
+  await pg.evaluate(() => go('plan')); await W(800); await shot('12_plan');
+  ok(await pg.locator('.ptab th').count() === 2, 'Spalten = Markttage');
+  const erste = await pg.locator('.ptab tbody tr').first().locator('.pz.ganz, .pz.teil').count();
+  const letzte = await pg.locator('.ptab tbody tr').last().locator('.pz.ganz, .pz.teil').count();
+  ok(erste >= letzte, 'Wer öfter da ist, steht oben');
+  ok(await pg.locator('.pz.ganz', { hasText: 'Ich' }).count() === 2 && await pg.locator('.pz.teil', { hasText: '10:00–16:00' }).count() === 1, 'Ganzer Tag blau, zeitweise mit Zeit');
+  await pg.locator('.ptab tbody tr').first().locator('.pz').first().click(); await W(); await shot('13_zelle');
+  await pg.click('#pzs [data-s]:nth-child(2)'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.ptab tbody tr').first().locator('.pz').first().locator('small').count() === 1, 'Stand zugeordnet');
+  await pg.click('[data-padd]'); await W(); await pg.click('#ppm [data-m="p"]'); await W(); await pg.fill('#pp-p', 'Ole'); await pg.click('[data-x="ok"]'); await W();
+  await pg.locator('.ptab tbody tr').last().locator('.pz').nth(1).click(); await W(); await pg.click('#pzz [data-g="0"]'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.pz.teil', { hasText: 'Ole' }).count() === 1, 'Platzhalter mit Zeitfenster');
   // Standleitung
   await start('Standleitung');
   await pg.click('[data-burger]'); await W(); await shot('13_menu_sl');

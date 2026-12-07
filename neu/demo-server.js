@@ -20,7 +20,7 @@
     if (rang >= 2) z.push(['stand', 'S001', 'u-ich', 'JA', '', new Date()]);
     if (rang >= 3) z.push(['markt', 'MK001', 'u-ich', 'JA', '', new Date()]);
     return {
-      'Einstellungen': [['schluessel', 'wert', 'erklaerung'], ['app_titel', 'Weihnachtsmarkt-Kasse', ''], ['schnellbetraege', '0,5;1;2;5;10;20;50', ''], ['storno_anzahl', 2, ''], ['abgleich_sekunden', 60, ''], ['bilder_ordner_id', 'FB', ''], ['info_ordner_id', 'FI', ''], ['aufgaben', (UE.aufgaben || []).length ? ['Standleitung'].concat(UE.aufgaben.filter(a => a !== 'Standleitung')).join(';') : 'Standleitung;Kasse;Waffeln;Punsch;Fritteuse', ''], ['schema', 25, '']],
+      'Einstellungen': [['schluessel', 'wert', 'erklaerung'], ['app_titel', 'Weihnachtsmarkt-Kasse', ''], ['schnellbetraege', '0,5;1;2;5;10;20;50', ''], ['storno_anzahl', 2, ''], ['abgleich_sekunden', 60, ''], ['bilder_ordner_id', 'FB', ''], ['info_ordner_id', 'FI', ''], ['schema', 25, '']],
       'Kategorien': [['kategorie', 'sortierung', 'farbe', 'preis_je_markt', 'notiz']].concat((UE.kategorien || []).map(k => [k.kategorie, k.sortierung, k.farbe, 'NEIN', ''])),
       'Produkte': [['produkt_id', 'name', 'kategorie', 'preis', 'bild', 'sortierung', 'aktiv', 'beschreibung', 'info_dateien', 'vorgeschlagen_von', 'notiz', 'pfand_id', 'suchbegriffe']]
         .concat((UE.produkte || []).map(p => [p.produkt_id, p.name, p.kategorie, p.preis / 100, p.bild || '', p.sortierung, 'JA', p.beschreibung || '', '', '', '', p.pfand_id || '', p.suchbegriffe || ''])),
@@ -30,9 +30,11 @@
       'Benutzer': [['benutzer_id', 'name', 'registriert_am', 'geraet_id', 'rolle', 'aktiv', 'pin_hash', 'pin_fehler', 'pin_gesperrt_bis', 'eingeladen_von', 'entfernt', 'gruppe_id'],
         ['u-ich', UE.name || 'Ich', new Date(), '', rolle, 'JA', '', 0, '', '', '', 'G001'], ['u-lena', 'Lena', new Date(), '', 'Helfer', 'JA', '', 0, '', '', '', 'G001'], ['u-max', 'Max', new Date(), '', 'Standleitung', 'JA', '', 0, '', '', '', 'G001'], ['u-tom', 'Tom', '', '', 'Helfer', 'EINGELADEN', '', 0, '', 'u-ich', '', 'G001'], ['u-zen', 'Zentrale', new Date(), 'x', 'Admin', 'JA', '', 0, '', '', '', 'G001']],
       'Zuständigkeiten': z,
-      'Schichten': [['schicht_id', 'stand_id', 'datum', 'von', 'bis', 'aufgabe', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
-        ['ue1', 'S001', heute, '08:00', '22:00', 'Kasse', 'u-ich', '', 'geplant', ''], ['ue5', 'S002', heute, '08:00', '22:00', 'Kasse', 'u-ich', '', 'geplant', ''], ['ue2', 'S001', heute, '10:00', '16:00', 'Kasse', 'u-lena', '', 'geplant', ''],
-        ['ue3', 'S001', heute, '16:00', '20:00', 'Kasse', '', 'Paul', 'geplant', ''], ['ue4', 'S002', heute, '16:00', '20:00', 'Kasse', 'u-lena', '', 'vorgeschlagen', '']]
+      'Schichten': [['schicht_id', 'markt_id', 'stand_id', 'datum', 'ganz', 'von', 'bis', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
+        ['ue1', 'MK001', '', heute, 'JA', '', '', 'u-ich', '', 'geplant', ''], ['ue5', 'MK001', '', morgen, 'JA', '', '', 'u-ich', '', 'geplant', ''],
+        ['ue2', 'MK001', 'S001', heute, '', '10:00', '16:00', 'u-lena', '', 'geplant', ''], ['ue6', 'MK001', 'S001', morgen, 'JA', '', '', 'u-lena', '', 'geplant', ''],
+        ['ue3', 'MK001', 'S001', heute, '', '16:00', '20:00', '', 'Paul', 'geplant', ''],
+        ['ue4', 'MK001', 'S002', heute, 'JA', '', '', 'u-max', '', 'geplant', ''], ['ue7', 'MK001', 'S002', morgen, '', '10:00', '14:00', 'u-max', '', 'geplant', '']]
     };
   }
   function seed() {

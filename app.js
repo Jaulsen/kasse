@@ -252,7 +252,6 @@ const role = () => (S.user && S.user.rolle) || 'Helfer';
 const R = () => (S.user && S.user.rechte) || {};
 const kann = k => !!R()[k];
 const leitet = (sid = S.stand_id) => !!(sid && D && D.rechte && D.rechte.staende.includes(sid));
-const planLeitet = sid => leitet(sid) && kann('plan');
 const eigeneHinweise = () => ((D && D.hinweise) || []).filter(h => !h.fremd);
 const fremdeHinweise = () => ((D && D.hinweise) || []).filter(h => h.fremd);
 const ungelesen = () => ((D && D.nachrichten) || []).filter(n => !n.gelesen);
@@ -269,26 +268,23 @@ const meineAufgaben = () => ((D && D.checklisten) || []).filter(c => c.zustaendi
 const online = () => net.ok !== false;
 const GRUPPEN_L = () => (D && D.gruppen) || [];
 const gruppeName = id => (GRUPPEN_L().find(g => g.gruppe_id === id) || {}).name || '';
-/* Zugang über die eigene Schicht: rechnet die App selbst, damit es auch ohne Netz geht */
-function schichtJetzt(sid) {
+/* Eigene Schicht heute mit zugeordnetem Stand (für den Start an diesem Stand) */
+function schichtJetzt() {
   const pf = E().puffer_min || 30,
-    t = today(),
     m = nowMin(),
     ich = S.user && S.user.benutzer_id;
   return ((D && D.schichten) || []).find(
-    s =>
-      s.benutzer_id === ich &&
-      s.status === 'geplant' &&
-      s.datum === t &&
-      (!sid || s.stand_id === sid) &&
-      m >= toMin(s.von) - pf &&
-      m <= toMin(s.bis) + pf
+    s => s.benutzer_id === ich && s.datum === today() && s.stand_id && (s.ganz || (m >= toMin(s.von) - pf && m <= toMin(s.bis) + pf))
   );
 }
 /* Kassieren: mit Recht an allen Ständen, an denen man heute eingeteilt ist (den ganzen Tag), oder als Leitung */
 function eingeteilt(sid) {
-  const ich = S.user && S.user.benutzer_id;
-  return ((D && D.schichten) || []).some(s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant');
+  const ich = S.user && S.user.benutzer_id,
+    m = (stand(sid) || {}).markt_id;
+  // ohne zugeordneten Stand: an allen Ständen des Markts
+  return ((D && D.schichten) || []).some(
+    s => s.benutzer_id === ich && s.datum === today() && (s.stand_id ? s.stand_id === sid : (s.markt_id || (stand(s.stand_id) || {}).markt_id) === m)
+  );
 }
 const darfKassieren = (sid = S.stand_id) =>
   !!sid && kann('kassieren') && ((S.zugang || {})[sid] === today() || eingeteilt(sid) || leitet(sid) || darfStand(sid));
@@ -455,28 +451,36 @@ function lokal(en) {
   if (!D || en.typ !== 'Aktion') return;
   const d = en.data;
   if (d.aktion === 'schicht_speichern') {
-    const l = D.schichten || (D.schichten = []);
-    // mehrere Stände: je Stand ein Eintrag (IDs wie auf der Schnittstelle)
-    const alle = (d.schicht.staende || [d.schicht.stand_id]).map((sid, k) =>
-      Object.assign({}, d.schicht, { stand_id: sid, staende: undefined, schicht_id: k ? d.schicht.schicht_id + 'm' + k : d.schicht.schicht_id })
+    // wie auf der Schnittstelle: ein Eintrag je Person, Markt und Tag
+    const s = d.schicht,
+      l = D.schichten || (D.schichten = []);
+    const bid = s.benutzer_id === undefined ? S.user.benutzer_id : s.benutzer_id;
+    const mid = s.markt_id || (stand(s.stand_id) || {}).markt_id;
+    const name = bid ? personName(bid) || S.user.name : s.platzhalter;
+    const i = l.findIndex(
+      x =>
+        x.schicht_id === s.schicht_id ||
+        ((x.markt_id || (stand(x.stand_id) || {}).markt_id) === mid &&
+          x.datum === s.datum &&
+          (bid ? x.benutzer_id === bid : !x.benutzer_id && x.name === name))
     );
-    alle.forEach(s => {
-      const i = l.findIndex(x => x.schicht_id === s.schicht_id);
-      const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
-      const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
-        name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
-        platzhalter: !s.benutzer_id,
-        status: planLeitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
-        lokal: true
-      });
-      if (i >= 0) l[i] = neu;
-      else l.push(neu);
+    const alt = i >= 0 ? l[i] : {};
+    const neu = Object.assign({}, alt, s, {
+      schicht_id: alt.schicht_id || s.schicht_id,
+      markt_id: mid,
+      benutzer_id: bid,
+      stand_id: s.stand_id !== undefined ? s.stand_id : alt.stand_id || '',
+      ganz: s.ganz !== false,
+      von: s.ganz !== false ? '' : s.von,
+      bis: s.ganz !== false ? '' : s.bis,
+      name,
+      platzhalter: !bid,
+      lokal: true
     });
+    if (i >= 0) l[i] = neu;
+    else l.push(neu);
   } else if (d.aktion === 'schicht_loeschen') {
-    if (d.anfrage) {
-      const x = (D.schichten || []).find(y => y.schicht_id === d.schicht_id);
-      if (x) x.loeschen = true;
-    } else D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
+    D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
   } else if (d.aktion === 'nachricht_gelesen') {
     (D.nachrichten || []).forEach(n => {
       if (d.id === 'alle' || n.id === d.id) n.gelesen = true;
@@ -524,8 +528,6 @@ function lokal(en) {
     }
   }
 }
-const wartet = id => S.queue.some(q => q.typ === 'Aktion' && ((q.data.schicht && q.data.schicht.schicht_id === id) || q.data.schicht_id === id));
-
 async function sync() {
   if (net.syncing) {
     net.again = true;
@@ -647,7 +649,6 @@ function applyStamm(st) {
   if (!(st.unveraendert && D)) {
     D = {
       einstellungen: st.einstellungen,
-      aufgaben: st.aufgaben,
       kategorien: st.kategorien,
       produkte: st.produkte,
       maerkte: st.maerkte,
@@ -685,7 +686,7 @@ function autoStand() {
   S.cart = {};
   ui.kat = 'Alle';
   ui.q = '';
-  setTimeout(() => toast('Deine Schicht: ' + esc(s.aufgabe) + ' · ' + esc(standName(s.stand_id))), 50);
+  setTimeout(() => toast('Deine Schicht: ' + esc(standName(s.stand_id))), 50);
 }
 /* Fotos machen Einträge groß: dann weniger je Übertragung */
 function batch1(q) {
@@ -1159,7 +1160,6 @@ function gruppen() {
   const stand =
     sid && (l || darfStand(sid))
       ? [
-          l && kann('plan') && ['plan', I.users, 'Personalplan'],
           l && kann('bons') && ['standbons', I.receipt, 'Bons verwalten'],
           ['checkliste', I.list, 'Checkliste'],
           ['standedit', I.edit, 'Stand einrichten']
@@ -1167,6 +1167,7 @@ function gruppen() {
       : [];
   const andere = STAENDE().filter(x => (leitet(x.stand_id) || darfStand(x.stand_id)) && x.stand_id !== sid);
   const markt = [
+    planMaerkte().length && ['plan', I.users, 'Personalplan'],
     (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['struktur', I.pin, 'Märkte & Stände'],
     kann('auswertung') && ['auswertung', I.chart, 'Auswertung']
   ].filter(Boolean);
@@ -1316,7 +1317,7 @@ function uebungLeeren() {
 }
 function uebungStarten() {
   if (!D || !S.user) return;
-  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
+  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS() };
   try {
     sessionStorage.setItem('wmk-uebung', JSON.stringify(daten));
   } catch (e) {
@@ -1361,8 +1362,7 @@ function vorschauStarten(rolle) {
     name: (wer && wer.name) || 'Ich',
     rolle,
     produkte: q ? q.produkte : [],
-    kategorien: q ? q.kategorien : [],
-    aufgaben: q ? q.aufgaben || [] : []
+    kategorien: q ? q.kategorien : []
   });
   uebungLeeren();
   location.reload();
@@ -2307,24 +2307,6 @@ OV.korrigieren = {
       if (!b) return closeOverlay();
       korrekturStarten(b, ui.korr.zurueck);
     })
-};
-
-/* Hinweis, wenn die Aufgabe Standleitung nicht zu den Rechten passt */
-OV.rolle = {
-  zurueck: () => null,
-  titel: () => 'Rechte passen nicht',
-  body: () =>
-    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat kein Recht für Personalplan oder Bons.` : 'Platzhalter haben noch keine Rechte.'}</p>`,
-  footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${kann('vergeben') && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zu den Rechten</button>' : ''}`,
-  bind: root => {
-    const b = root.querySelector('[data-x="rollen"]');
-    if (b)
-      b.addEventListener('click', () => {
-        ui.overlay = null;
-        go('personen', { offen: ui.rollePerson.benutzer_id });
-      });
-  }
 };
 
 /* ---------- Info und Bild ---------- */

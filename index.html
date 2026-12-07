@@ -316,17 +316,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .plist .prow .dot, .prow .dot { width: 12px; height: 12px; border-radius: 999px; flex: none; }
   .tb.neu { border: 2px solid var(--green); }
   .tb { width: auto; min-width: 84px; height: auto; min-height: 40px; padding: 6px 28px 6px 8px; word-break: break-all; }
-  .scale { position: relative; height: 16px; margin-left: 38%; font-size: 11px; color: var(--muted); }
-  .scale span { position: absolute; transform: translateX(-50%); }
-  .srow { display: grid; grid-template-columns: 38% 1fr; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-  .srow .sl { min-width: 0; }
-  .srow .sl b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
-  .srow .sl small { color: var(--muted); font-size: 12px; }
-  .srow .acts { grid-column: 1 / -1; }
-  .srow.offen .blk { opacity: .45; background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(255,255,255,.5) 6px 12px) !important; }
-  .track { position: relative; height: 22px; background: var(--bg); border-radius: 6px; }
-  .track .blk { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; }
-  .track .now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
   .sform { margin-top: 6px; }
   .pill.q { background: var(--amber-soft); color: var(--amber); }
   /* 2.1: Seiten */
@@ -386,10 +375,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .barrow .bv { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
   .barrow .bv span { display: block; height: 100%; background: var(--green); border-radius: 6px; }
   .barrow b { text-align: right; }
-  .srow { cursor: default; }
-  .srow[data-sed] { cursor: pointer; }
-  .srow.mein .sl b { color: var(--green); }
-  .srow.sel { background: var(--green-soft); border-radius: 10px; }
   .card.sel { border-color: var(--green); }
   .card.jetzt { border-color: var(--green); background: var(--green-soft); }
   .daytabs { padding: 0; flex-wrap: nowrap; overflow-x: auto; }
@@ -398,11 +383,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .top { padding-left: 8px; }
   .top .logo { width: 44px; height: 44px; border: 0; padding: 3px; border-radius: 12px; background: #fff; flex: none; display: grid; place-items: center; }
   .top .logo img { width: 100%; height: 100%; object-fit: contain; }
-  .schicht { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
-  .schicht .sd b, .schicht .si b { display: block; font-size: 15px; }
-  .schicht .sd span, .schicht .si span { color: var(--muted); font-size: 13.5px; }
-  .schicht.jetzt { border-color: var(--green); background: var(--green-soft); }
-  .schicht.offen { border-style: dashed; }
   .belegt { display: flex; flex-direction: column; gap: 2px; background: var(--bg); border-radius: 10px; padding: 8px 10px; font-size: 13.5px; }
   .belegt small { color: var(--muted); font-weight: 800; font-size: 12px; margin-bottom: 2px; }
   .dsec { margin-bottom: 4px; }
@@ -464,24 +444,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .lastbon + .bar { border-top: 0; padding-top: 4px; }
   .banner.warn { background: #FFE08A; color: #5B3B00; }
   .givenrow .mini-btn + .mini-btn { margin-left: 6px; }
-  /* Belegung und Abdeckung */
-  .beleg, .abdeckung { display: flex; flex-direction: column; gap: 4px; background: var(--bg); border-radius: 10px; padding: 8px 10px; }
-  .beleg > small { color: var(--muted); font-weight: 800; font-size: 12px; }
-  .beleg .scale, .abdeckung .scale { margin-left: 74px; }
-  .brow { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px; align-items: center; font-size: 12.5px; }
-  .brow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 700; }
-  .brow.mein > span { color: var(--green); }
-  .brow .track { height: 16px; background: transparent; }
-  .track .offenzeit { position: absolute; top: 0; bottom: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
-  .track .luecke { position: absolute; top: 2px; bottom: 2px; background: repeating-linear-gradient(45deg, #F3C5C1 0 5px, #FBE3E1 5px 10px); border-radius: 4px; }
-  .track .blk { opacity: .85; }
-  .track .blk.vor { opacity: .4; }
-  .brow .track .blk { top: 2px; bottom: 2px; }
-  .lueckentext { margin: 2px 0 0; color: var(--danger); font-weight: 700; font-size: 13px; }
-  .chip.egal { border-style: dashed; }
-  .schicht .chev { color: var(--muted); display: grid; place-items: center; }
-  .schicht .chev svg { width: 18px; height: 18px; }
-  .schicht[data-sedit] { cursor: pointer; }
   /* Ampel */
   .ampel { display: flex; gap: 5px; flex-wrap: wrap; }
   .apill { font-size: 12px; font-weight: 800; border-radius: 999px; padding: 2px 8px; }
@@ -665,6 +627,22 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .rliste .check.aus { color: var(--muted); }
   .rzeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; flex-wrap: wrap; }
   .seg button:disabled { opacity: .35; }
+  /* Schichten je Markt und Tag, Personalplan als Tabelle */
+  .tagkarte { display: flex; flex-direction: column; gap: 8px; }
+  .tagkarte .sorti { width: 100%; text-align: left; font-size: 16px; }
+  .tagkarte.an { border-left: 4px solid var(--blue); padding-left: 8px; }
+  .tagkarte .formrow input { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 16px; background: var(--surface); color: var(--ink); min-width: 0; }
+  .ptab { overflow-x: auto; margin: 0 -4px; }
+  .ptab table { border-collapse: separate; border-spacing: 4px; }
+  .ptab th { font-size: 13px; font-weight: 800; color: var(--muted); text-align: left; padding: 0 4px; white-space: nowrap; }
+  .ptab th small { display: block; font-weight: 700; }
+  .ptab td { padding: 0; }
+  .pz { width: 96px; min-height: 44px; border: 1px dashed transparent; border-radius: 10px; background: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 4px 8px; text-align: left; color: var(--ink); }
+  .pz:active { border-color: var(--line); }
+  .pz b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .pz small { font-size: 11.5px; font-weight: 700; }
+  .pz.ganz { background: var(--blue); color: #fff; }
+  .pz.teil { background: var(--blue-soft); color: var(--blue); }
 
   /* 2.7.1 Fritteuse */
   .fritteuse { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #3B463E; border-radius: 18px; padding: 14px 12px 18px; box-shadow: inset 0 -6px 0 #2A332D; }
