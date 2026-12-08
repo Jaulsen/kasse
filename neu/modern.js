@@ -113,6 +113,7 @@ function lzZu(i) {
   const alt = lzEbene();
   if (i === alt && !lzUnterseite()) return;
   ui.lzDir = i < alt ? 'l' : 'r';
+  ui.lzAlt = alt;
   verlassen(() => (i ? go(LZ[i]) : home()));
 }
 function lzSchritt(d) {
@@ -156,13 +157,23 @@ function lzOben(i) {
       .join('')}</span>
   </div>`;
 }
+/* Weicher Wechsel: die alte Szene zieht wie eine Kamerafahrt weg, die neue kommt herein */
+function lzSzenen(neu, alt, dir, suf) {
+  const weich = alt && alt !== neu && !S.ruhig;
+  return (
+    (weich ? `<div class="lzszene alt weg${dir}">${lzBild(alt, suf + 'a')}</div>` : '') +
+    `<div class="lzszene${weich ? ' neu' + dir : ''}">${lzBild(neu, suf)}</div>`
+  );
+}
 function lzKopf() {
   const i = lzEbene();
+  if (render.page !== ui.page) ui.lzKlein = false;
+  app.classList.toggle('lzklein', !!ui.lzKlein && !lzUnterseite());
   ui.lzE = i;
-  const dir = ui.lzDir ? ' von' + ui.lzDir : '';
-  ui.lzDir = null;
-  if (lzUnterseite())
-    return `<header class="lzkopf schmal e${i}" data-lzkopf><div class="lzszene${dir}">${lzBild(LZ_SZENE[i], 'k')}</div>${lzOben(i)}</header>`;
+  const ein = ui.lzDir ? ' von' + ui.lzDir : '';
+  const szene = lzSzenen(LZ_SZENE[i], ui.lzAlt != null ? LZ_SZENE[ui.lzAlt] : null, ui.lzDir || 'r', 'k');
+  ui.lzDir = ui.lzAlt = null;
+  if (lzUnterseite()) return `<header class="lzkopf schmal e${i}" data-lzkopf>${szene}${lzOben(i)}</header>`;
   const [t, u] = lzTitel(i),
     a = lzAuswahl(i);
   const chips = a
@@ -171,9 +182,9 @@ function lzKopf() {
         .join('') + (a.l.length > 3 ? `<button class="lzchip mehr" data-lzmehr>+${a.l.length - 3}</button>` : '')
     : '';
   return `<header class="lzkopf e${i}" data-lzkopf>
-    <div class="lzszene${dir}">${lzBild(LZ_SZENE[i], 'k')}</div>
+    ${szene}
     ${lzOben(i)}
-    <div class="lztitel${a ? ' hoch' : ''}${dir ? ' von' + dir.slice(4) : ''}"><b>${esc(t)}</b><small>${esc(u)}</small></div>
+    <div class="lztitel${a ? ' hoch' : ''}${ein}"><b>${esc(t)}</b><small>${esc(u)}</small></div>
     ${chips ? `<div class="lzchips">${chips}</div>` : ''}
   </header>
   <button class="lzleiste" data-lzauf aria-label="Menü"><span></span></button>`;
@@ -229,10 +240,14 @@ function lzGrossHtml() {
   const unter = i <= 1 ? (m ? m.name : '') : i === 2 ? gruppeName(S.user.gruppe_id) : i === 4 ? S.user.name : '';
   const l = lzEbenen(),
     k = l.indexOf(i);
+  const bild = e => (e <= 1 ? 'platz' : e === 4 ? 'ichgross' : 'karte');
   const dir = g.dir ? ' von' + g.dir : '';
-  g.dir = null;
-  return `<div class="lzgross e${i}" data-lzgross>
-    <div class="lzszene${dir}">${lzBild(i <= 1 ? 'platz' : i === 4 ? 'ichgross' : 'karte', 'g')}</div>
+  const szene = lzSzenen(bild(i), g.alt != null ? bild(g.alt) : null, g.dir || 'r', 'g');
+  const auf = g.auf;
+  g.dir = g.alt = null;
+  g.auf = false;
+  return `<div class="lzgross e${i}${auf ? ' auf' : ''}" data-lzgross>
+    ${szene}
     <div class="lzgkopf"><button data-lzgs="-1" aria-label="Ebene zurück"${k > 0 ? '' : ' disabled'}>${I.back}</button><div class="lzgtitel${dir}"><b>${LZ_NAME[i]}</b><small>${esc(unter)}</small></div><button class="vor" data-lzgs="1" aria-label="Ebene vor"${k < l.length - 1 ? '' : ' disabled'}>${I.back}</button></div>
     <nav class="lzgebenen" aria-label="Ebenen">${l.map(x => `<button data-lzge="${x}" aria-pressed="${x === i}">${LZ_NAME[x]}</button>`).join('')}</nav>
     <div class="lzkarten${dir}">${karten.join('') || listeLeer('Nichts zu wählen')}</div>
@@ -240,7 +255,15 @@ function lzGrossHtml() {
   </div>`;
 }
 function lzGrossZu() {
+  const el = app.querySelector('[data-lzgross]');
+  if (!el || el.classList.contains('zu')) return;
+  if (S.ruhig) return lzGrossFertig();
+  el.classList.add('zu');
+  setTimeout(lzGrossFertig, 260);
+}
+function lzGrossFertig() {
   const g = ui.lzGross;
+  if (!g) return;
   ui.lzGross = null;
   if (g.mk) lzMarktSetzen(g.mk);
   if (g.st) lzStandSetzen(g.st);
@@ -250,24 +273,41 @@ function lzGrossZu() {
   verlassen(() => (i ? go(LZ[i]) : home()));
 }
 
-/* Wischen: waagrecht über das Bild bzw. das große Menü */
-function lzWisch(el, fn) {
-  let x0 = null,
-    y0 = 0;
+/* Wischen: Finger (Touch) oder Maus; fn(dx, dy, start) am Ende der Bewegung */
+function lzGeste(el, fn, beimStart) {
+  let s0 = null;
+  const an = (x, y, t) => {
+    s0 = Object.assign({ x, y }, beimStart ? beimStart(t) : {});
+  };
+  const ende = (x, y) => {
+    if (!s0) return;
+    const st = s0;
+    s0 = null;
+    fn(x - st.x, y - st.y, st);
+  };
+  el.addEventListener(
+    'touchstart',
+    e => {
+      if (e.touches.length === 1) an(e.touches[0].clientX, e.touches[0].clientY, e.target);
+      else s0 = null;
+    },
+    { passive: true }
+  );
+  el.addEventListener('touchend', e => ende(e.changedTouches[0].clientX, e.changedTouches[0].clientY), { passive: true });
+  el.addEventListener('touchcancel', () => (s0 = null), { passive: true });
   el.addEventListener('pointerdown', e => {
-    x0 = e.clientX;
-    y0 = e.clientY;
+    if (e.pointerType !== 'mouse') return;
+    an(e.clientX, e.clientY, e.target);
+    window.addEventListener('pointerup', x => ende(x.clientX, x.clientY), { once: true, capture: true });
   });
-  el.addEventListener('pointerup', e => {
-    if (x0 == null) return;
-    const dx = e.clientX - x0,
-      dy = e.clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) fn(dx < 0 ? 1 : -1);
-  });
-  el.addEventListener('pointercancel', () => {
-    x0 = null;
-  });
+}
+const lzQuer = (dx, dy) => Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4;
+const lzRunter = (dx, dy) => dy > 60 && dy > Math.abs(dx) * 1.4;
+/* Liegt der Start in etwas, das selbst waagrecht scrollt (z. B. Personalplan)? */
+function lzScrolltQuer(t, bis) {
+  for (let el = t; el && el !== bis; el = el.parentElement)
+    if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  return false;
 }
 /* Trennleiste: antippen oder ziehen (nach unten öffnen, nach oben schließen) */
 function lzLeiste(el, auf, fn) {
@@ -288,8 +328,50 @@ function lzLeiste(el, auf, fn) {
   });
 }
 function lzBind(root) {
+  const unter = lzUnterseite();
+  const auf = () => {
+    ui.lzGross = { e: lzEbene(), auf: true };
+    render();
+  };
+  const zurueck = () => {
+    const b = root.querySelector('.page [data-back]');
+    if (b) b.click();
+    else if (ui.service) home();
+  };
   const kopf = root.querySelector('[data-lzkopf]');
-  if (kopf) lzWisch(kopf, lzSchritt);
+  if (kopf)
+    lzGeste(kopf, (dx, dy) => {
+      if (lzQuer(dx, dy)) return unter ? dx > 0 && zurueck() : lzSchritt(dx < 0 ? 1 : -1);
+      if (!unter && lzRunter(dx, dy)) auf();
+    });
+  /* Arbeitsfläche: beim Scrollen geht das Bild nach oben weg; ganz oben nochmal herunterziehen öffnet das Menü */
+  const sc = root.querySelector('#gw') || root.querySelector('#pb');
+  if (sc && !unter) {
+    sc.addEventListener(
+      'scroll',
+      () => {
+        const k = sc.scrollTop > 24 ? true : sc.scrollTop <= 2 ? false : !!ui.lzKlein;
+        if (k === !!ui.lzKlein) return;
+        ui.lzKlein = k;
+        app.classList.toggle('lzklein', k);
+      },
+      { passive: true }
+    );
+    lzGeste(
+      sc,
+      (dx, dy, st) => st.oben && lzRunter(dx, dy) && auf(),
+      () => ({ oben: sc.scrollTop <= 0 && !ui.lzKlein })
+    );
+  }
+  /* Unterseiten: nach rechts wischen = zurück */
+  const pg = unter && (root.querySelector('.page') || root.querySelector('#gw'));
+  if (pg)
+    lzGeste(
+      pg,
+      (dx, dy, st) => !st.quer && lzQuer(dx, dy) && dx > 0 && zurueck(),
+      t => ({ quer: lzScrolltQuer(t, pg) })
+    );
+  setTimeout(() => root.querySelectorAll('.lzszene.alt').forEach(x => x.remove()), 800);
   root.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => verlassen(home)));
   root.querySelectorAll('.lzoben [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
   root.querySelectorAll('[data-lze]').forEach(b => b.addEventListener('click', () => lzZu(+b.dataset.lze)));
@@ -306,10 +388,6 @@ function lzBind(root) {
       render();
     })
   );
-  const auf = () => {
-    ui.lzGross = { e: lzEbene() };
-    render();
-  };
   const leiste = root.querySelector('[data-lzauf]');
   if (leiste) lzLeiste(leiste, true, auf);
   const mehr = root.querySelector('[data-lzmehr]');
@@ -320,17 +398,27 @@ function lzBind(root) {
     const l = lzEbenen(),
       k = l.indexOf(ui.lzGross.e);
     if (l[k + d] == null) return;
+    ui.lzGross.alt = ui.lzGross.e;
     ui.lzGross.e = l[k + d];
     ui.lzGross.dir = d > 0 ? 'r' : 'l';
     render();
   };
-  lzWisch(gr, ebene);
+  const liste = gr.querySelector('.lzkarten');
+  lzGeste(
+    gr,
+    (dx, dy, st) => {
+      if (lzQuer(dx, dy)) return ebene(dx < 0 ? 1 : -1);
+      if (st.unten && dy < -60 && -dy > Math.abs(dx) * 1.4) lzGrossZu();
+    },
+    t => ({ unten: !liste.contains(t) || liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 2 })
+  );
   gr.querySelectorAll('[data-lzgs]').forEach(b => b.addEventListener('click', () => ebene(+b.dataset.lzgs)));
   gr.querySelectorAll('[data-lzge]').forEach(b =>
     b.addEventListener('click', () => {
       const n = +b.dataset.lzge;
       if (n === ui.lzGross.e) return;
       ui.lzGross.dir = n > ui.lzGross.e ? 'r' : 'l';
+      ui.lzGross.alt = ui.lzGross.e;
       ui.lzGross.e = n;
       render();
     })

@@ -62,6 +62,28 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.locator('[data-lzgmk]').last().click(); await W();
   await pg.click('[data-lzzu]'); await W(); await shot('10_markt_gewaehlt');
   ok(await pg.evaluate(z => !ui.lzGross && ui.page === 'lz_markt' && ui.mz === z && ui.pm === z, ziel), 'Schließen übernimmt Markt');
+  // Gesten: im Bild herunterwischen öffnet, im Menü hochwischen schließt
+  const vert = async (sel, dy) => {
+    const b = await pg.locator(sel).boundingBox();
+    const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 120);
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + dy / 2, { steps: 4 }); await pg.mouse.move(x, y + dy, { steps: 4 }); await pg.mouse.up(); await W(500);
+  };
+  await vert('[data-lzkopf]', 120); ok(await pg.locator('[data-lzgross]').count() === 1, 'Im Bild herunterwischen öffnet das Menü');
+  await pg.waitForTimeout(500); await shot('09b_auf');
+  await vert('[data-lzgross] .lzgkopf', -150); ok(await pg.locator('[data-lzgross]').count() === 0, 'Hochwischen schließt');
+  // Kasse: Bild geht beim Scrollen weg, ganz oben nochmal ziehen öffnet
+  await pg.evaluate(() => home()); await W();
+  await pg.evaluate(() => { const g = document.getElementById('gw'); g.scrollTop = 300; }); await W(500);
+  ok(await pg.evaluate(() => app.classList.contains('lzklein')), 'Beim Scrollen geht das Bild weg');
+  await shot('09c_klein');
+  await vert('#gw', 150); ok(await pg.locator('[data-lzgross]').count() === 0, 'Ziehen aus dem Scrollen öffnet nicht');
+  await pg.evaluate(() => { document.getElementById('gw').scrollTop = 0; }); await W(500);
+  ok(await pg.evaluate(() => !app.classList.contains('lzklein')), 'Oben: Bild wieder da');
+  await vert('#gw', 150); ok(await pg.locator('[data-lzgross]').count() === 1, 'Ganz oben herunterziehen öffnet das Menü');
+  await pg.click('[data-lzzu]'); await W(600);
+  // Unterseite: nach rechts wischen = zurück
+  await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="einstellungen"]'); await W();
+  await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Unterseite: nach rechts wischen führt zurück');
   // Glocke
   await pg.click('.lzglocke'); await W(); await shot('11_hinweise');
   ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Glocke öffnet Nachrichten');

@@ -673,7 +673,13 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   #app.ui-modern.lze1, .lzgross.e1 { --akz: #5FD16E; --akz-soft: rgba(95,209,110,.16); }
   #app.ui-modern.lze2, .lzgross.e2 { --akz: #7FB2F0; --akz-soft: rgba(91,155,230,.18); }
   #app.ui-modern.lze4, .lzgross.e4 { --akz: #E3E8F0; --akz-soft: rgba(255,255,255,.1); }
-  .lzkopf { position: relative; height: 200px; flex: none; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .lzkopf { position: relative; height: 200px; flex: none; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; transition: height .32s cubic-bezier(.2,.7,.2,1); }
+  #app.lzklein .lzkopf { height: 64px; }
+  .lztitel, .lzchips { transition: opacity .2s; }
+  #app.lzklein .lzkopf .lztitel, #app.lzklein .lzkopf .lzchips { opacity: 0; pointer-events: none; }
+  #app.lzklein .lzkopf .lzszene::after { content: ''; position: absolute; inset: 0; background: rgba(8,16,32,.45); }
+  body.lzbody { overscroll-behavior: none; }
+  #app.ui-modern #gw, #app.ui-modern #pb { overscroll-behavior-y: contain; }
   .lzkopf.schmal { height: 64px; }
   .lzszene { position: absolute; inset: 0; pointer-events: none; }
   .lzszene svg { width: 100%; height: 100%; display: block; }
@@ -711,7 +717,7 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .lzkachel .dbadge { position: absolute; top: 12px; right: 12px; }
   .lzkachel:active { transform: scale(.98); }
   /* Großes Menü */
-  .lzgross { position: absolute; inset: 0; z-index: 40; background: #081129; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .lzgross { position: absolute; inset: 0; z-index: 40; background: #081129; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   .lzgkopf { position: absolute; top: 16px; left: 14px; right: 14px; display: flex; align-items: center; gap: 10px; }
   .lzgkopf button { width: 48px; height: 48px; flex: none; border-radius: 24px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); color: #F2F4F7; display: grid; place-items: center; padding: 0; }
   .lzgkopf button svg { width: 22px; height: 22px; }
@@ -723,7 +729,7 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .lzgebenen { position: absolute; top: 80px; left: 14px; right: 14px; display: flex; justify-content: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(6,13,34,.65); border: 1px solid rgba(255,255,255,.12); }
   .lzgebenen button { border: 0; background: none; color: #C9D2E0; font-size: 12.5px; font-weight: 700; padding: 7px 9px; border-radius: 999px; white-space: nowrap; }
   .lzgebenen [aria-pressed="true"] { background: var(--akz); color: #08121F; font-weight: 800; }
-  .lzkarten { position: absolute; top: 134px; left: 0; right: 0; bottom: 64px; overflow-y: auto; padding: 12px 16px 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
+  .lzkarten { touch-action: pan-y; position: absolute; top: 134px; left: 0; right: 0; bottom: 64px; overflow-y: auto; padding: 12px 16px 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
   .lzkarten > .empty { grid-column: 1 / -1; color: #C9D2E0; }
   .lzkarte { position: relative; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; border-radius: 18px; background: rgba(10,20,44,.86); border: 1px solid rgba(255,255,255,.18); color: #F2F4F7; text-align: left; }
   .lzkarte:nth-child(even) { transform: translateY(28px); }
@@ -738,15 +744,32 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   @keyframes lztw { 0% { opacity: .3; } 100% { opacity: 1; } }
   @keyframes lzsn { 0% { transform: translateY(-30px); } 100% { transform: translateY(260px); } }
   @keyframes lzst { 0% { transform: translateY(6px); opacity: 0; } 50% { opacity: .6; } 100% { transform: translateY(-14px); opacity: 0; } }
-  @keyframes lzvonr { from { transform: translateX(48px); opacity: 0; } to { transform: none; opacity: 1; } }
-  @keyframes lzvonl { from { transform: translateX(-48px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes lzvonr { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes lzvonl { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes lzwegr { to { opacity: 0; transform: scale(1.1) translateX(-7%); } }
+  @keyframes lzwegl { to { opacity: 0; transform: scale(1.1) translateX(7%); } }
+  @keyframes lzneur { from { opacity: 0; transform: scale(1.16) translateX(8%); } to { opacity: 1; transform: none; } }
+  @keyframes lzneul { from { opacity: 0; transform: scale(1.16) translateX(-8%); } to { opacity: 1; transform: none; } }
+  @keyframes lzauf { from { clip-path: inset(0 0 calc(100% - 226px) 0); } to { clip-path: inset(0); } }
+  @keyframes lzzu { to { clip-path: inset(0 0 calc(100% - 226px) 0); } }
+  @keyframes lzzoom { from { transform: scale(1.18); } to { transform: none; } }
+  @keyframes lzein { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: no-preference) {
     #app.ui-modern:not(.ruhig) .lz-tw { animation: lztw 1.8s ease-in-out infinite alternate; }
     #app.ui-modern:not(.ruhig) .lz-tw2 { animation: lztw 2.7s ease-in-out infinite alternate; }
     #app.ui-modern:not(.ruhig) .lz-sn { animation: lzsn 9s linear infinite; }
     #app.ui-modern:not(.ruhig) .lz-st { animation: lzst 2.8s ease-out infinite; }
-    #app.ui-modern:not(.ruhig) .vonr { animation: lzvonr .28s ease-out; }
-    #app.ui-modern:not(.ruhig) .vonl { animation: lzvonl .28s ease-out; }
+    #app.ui-modern:not(.ruhig) .vonr { animation: lzvonr .45s ease-out; }
+    #app.ui-modern:not(.ruhig) .vonl { animation: lzvonl .45s ease-out; }
+    #app.ui-modern:not(.ruhig) .lzszene.wegr { animation: lzwegr .75s ease-in forwards; }
+    #app.ui-modern:not(.ruhig) .lzszene.wegl { animation: lzwegl .75s ease-in forwards; }
+    #app.ui-modern:not(.ruhig) .lzszene.neur { animation: lzneur .75s cubic-bezier(.2,.7,.2,1); }
+    #app.ui-modern:not(.ruhig) .lzszene.neul { animation: lzneul .75s cubic-bezier(.2,.7,.2,1); }
+    #app.ui-modern:not(.ruhig) .lzgross.auf { animation: lzauf .42s cubic-bezier(.2,.7,.2,1); }
+    #app.ui-modern:not(.ruhig) .lzgross.auf .lzszene { animation: lzzoom .6s cubic-bezier(.2,.7,.2,1); }
+    #app.ui-modern:not(.ruhig) .lzgross.auf :is(.lzgkopf, .lzgebenen, .lzkarten) { animation: lzein .35s .12s ease-out backwards; }
+    #app.ui-modern:not(.ruhig) .lzgross.zu { animation: lzzu .26s ease-in forwards; }
+    #app.ui-modern .page.rein { animation-duration: .35s; }
   }
   /* Bestehende Teile im dunklen Design */
   .ui-modern .filters { background: transparent; border-bottom: 0; }
@@ -767,6 +790,7 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .ui-modern .banner.warn { background: rgba(255,196,107,.2); color: #FFD27A; }
   .ui-modern .pz.teil { color: #BFD8F7; }
   .ui-modern .pill.s, .ui-modern .gtag { color: #BFD8F7; }
+  .ui-modern img { -webkit-user-drag: none; user-select: none; }
 </style>
 </head>
 <body>
