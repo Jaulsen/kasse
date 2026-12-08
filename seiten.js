@@ -1446,13 +1446,14 @@ P.anzeige = {
   body: () => {
     const p = sortimentFor(stand()).slice(0, 3);
     const muster = p.length ? p : PRODS().slice(0, 3);
-    return `<div class="field"><label>Schrift</label><div class="seg big">${[
-      [1, 'Normal'],
-      [2, 'Groß'],
-      [3, 'Sehr groß']
-    ]
-      .map(([v, l]) => `<button data-sch="${v}" aria-pressed="${(S.schrift || 1) === v}">${l}</button>`)
-      .join('')}</div></div>
+    return `<div class="field"><label>Oberfläche</label><div class="seg big"><button data-ui="" aria-pressed="${!modern()}">Klassisch</button><button data-ui="modern" aria-pressed="${modern()}">Modern</button></div></div>
+      <div class="field"><label>Schrift</label><div class="seg big">${[
+        [1, 'Normal'],
+        [2, 'Groß'],
+        [3, 'Sehr groß']
+      ]
+        .map(([v, l]) => `<button data-sch="${v}" aria-pressed="${(S.schrift || 1) === v}">${l}</button>`)
+        .join('')}</div></div>
       <div class="field"><label>Bewegung</label><div class="seg big"><button data-ruhig="0" aria-pressed="${!S.ruhig}">An</button><button data-ruhig="1" aria-pressed="${!!S.ruhig}">Aus</button></div></div>
       <div class="field"><label>Kacheln</label><div class="seg big">${[
         [1, 'Klein'],
@@ -1479,6 +1480,12 @@ P.anzeige = {
     root.querySelectorAll('[data-ka]').forEach(b =>
       b.addEventListener('click', () => {
         S.kachel = +b.dataset.ka;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-ui]').forEach(b =>
+      b.addEventListener('click', () => {
+        S.ui = b.dataset.ui || null;
         render();
       })
     );

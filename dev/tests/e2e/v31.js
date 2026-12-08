@@ -1,0 +1,84 @@
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) process.exitCode = 1; };
+(async () => {
+  const br = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome' });
+  const ctx = await br.newContext({ viewport: { width: 390, height: 820 }, hasTouch: false });
+  const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
+  const t = new Date(); t.setHours(12, 0, 0, 0); await pg.clock.install({ time: t });
+  const W = ms => pg.waitForTimeout(ms || 300);
+  const shot = n => pg.screenshot({ path: '/tmp/e2e/m_' + n + '.png' });
+  const idle = () => pg.waitForFunction(() => !net.syncing && !S.queue.length, null, { timeout: 20000 });
+  const wisch = async (sel, dx) => {
+    const b = await pg.locator(sel).boundingBox();
+    const y = b.y + b.height / 2, x = b.x + b.width / 2;
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + dx / 2, y, { steps: 4 }); await pg.mouse.move(x + dx, y, { steps: 4 }); await pg.mouse.up(); await W(400);
+  };
+  const start = async rolle => {
+    await pg.goto('http://localhost:8135/'); await pg.evaluate(() => localStorage.clear()); await pg.reload();
+    await pg.click(`[data-vr="${rolle}"]`); await pg.waitForSelector('.top', { timeout: 15000 });
+    await pg.evaluate(() => { S.rundgang = true; ui.tour = null; save(); const x = document.querySelector('[data-tour]'); if (x) x.remove(); });
+    await idle(); await W();
+  };
+  await start('Admin');
+  // Umschalten in Anzeige
+  await pg.evaluate(() => go('anzeige')); await W();
+  ok(await pg.locator('[data-ui]').count() === 2, 'Umschalter Klassisch/Modern');
+  await pg.click('[data-ui="modern"]'); await W();
+  ok(await pg.evaluate(() => app.classList.contains('ui-modern') && S.ui === 'modern'), 'Modern aktiv');
+  await shot('01_anzeige');
+  await pg.evaluate(() => home()); await W();
+  if (await pg.locator('[data-stand]').count()) { await pg.locator('[data-stand]').first().click(); await W(); }
+  await shot('02_kasse');
+  ok(await pg.locator('.lzkopf .lztitel').count() === 1 && await pg.locator('.top').count() === 0, 'Kasse mit Bild im Kopf');
+  ok(await pg.locator('.lznetz').count() === 1 && await pg.locator('.lzglocke').count() === 1, 'Online und Glocke oben');
+  await pg.click('.grid .tile'); await W(); ok(await pg.evaluate(() => cartCount()) === 1, 'Kassieren geht');
+  await wisch('.grid', -160); ok(await pg.evaluate(() => !ui.page), 'Wischen auf der Arbeitsfläche wechselt nicht');
+  await wisch('[data-lzkopf]', -160); await shot('03_stand');
+  ok(await pg.evaluate(() => ui.page === 'lz_stand'), 'Wischen im Bild: Ebene Stand');
+  ok(await pg.locator('.lzchip').count() >= 1, 'Stände direkt im Bild');
+  await wisch('[data-lzkopf]', -160); await shot('04_markt');
+  ok(await pg.evaluate(() => ui.page === 'lz_markt'), 'Ebene Markt');
+  const mk = await pg.locator('.lzkachel .t').allTextContents(); ok(mk.includes('Personalplan') && mk.includes('Auswertung'), 'Markt: ' + mk.join(', '));
+  await wisch('[data-lzkopf]', -160); await shot('05_verein');
+  const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte'), 'Verein: ' + ve.join(', '));
+  await wisch('[data-lzkopf]', -160); await shot('06_ich');
+  ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
+  await wisch('[data-lzkopf]', 160); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurückwischen');
+  // Unterseite: schmale Bildleiste, Zurück zur Ebene
+  await pg.click('[data-lzk="einstellungen"]'); await W(); await shot('07_einstellungen');
+  ok(await pg.locator('.lzkopf.schmal').count() === 1 && await pg.locator('.page [data-back]').count() === 1, 'Unterseite mit schmaler Bildleiste und Zurück');
+  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurück zur Ebene');
+  // Großes Menü
+  await pg.evaluate(() => go('lz_stand')); await W();
+  await pg.click('[data-lzauf]'); await W(); await shot('08_gross_stand');
+  ok(await pg.locator('[data-lzgross]').count() === 1 && await pg.locator('[data-lzgst]').count() >= 1, 'Großes Menü mit Ständen');
+  await wisch('[data-lzgross] .lzkarten', -160); await shot('09_gross_markt');
+  ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 2), 'Ebene im Menü gewechselt, Menü bleibt offen');
+  await pg.click('[data-lzge="0"]'); await W(); ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 0), 'Auch Kasse bleibt im Menü');
+  await pg.click('[data-lzge="3"]'); await W(); ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 3), 'Auch Verein bleibt im Menü');
+  await pg.click('[data-lzge="2"]'); await W();
+  const ziel = await pg.locator('[data-lzgmk]').last().getAttribute('data-lzgmk');
+  await pg.locator('[data-lzgmk]').last().click(); await W();
+  await pg.click('[data-lzzu]'); await W(); await shot('10_markt_gewaehlt');
+  ok(await pg.evaluate(z => !ui.lzGross && ui.page === 'lz_markt' && ui.mz === z && ui.pm === z, ziel), 'Schließen übernimmt Markt');
+  // Glocke
+  await pg.click('.lzglocke'); await W(); await shot('11_hinweise');
+  ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Glocke öffnet Nachrichten');
+  // Zurück auf klassisch
+  await pg.evaluate(() => go('anzeige')); await W(); await pg.click('[data-ui=""]'); await W();
+  ok(await pg.locator('.top').count() === 1 && await pg.evaluate(() => !app.classList.contains('ui-modern')), 'Zurück zu Klassisch');
+  // Helfer: Stand-Ebene mit Schichten, kein Markt/Verein
+  await start('Helfer');
+  await pg.evaluate(() => { S.ui = 'modern'; render(); }); await W();
+  if (await pg.locator('[data-stand]').count()) { await pg.locator('[data-stand]').first().click(); await W(); }
+  ok(await pg.evaluate(() => lzEbenen().join()) === '0,1,4', 'Helfer: Kasse, Stand, Mein Bereich');
+  await wisch('[data-lzkopf]', -160); await shot('12_helfer_stand');
+  ok(await pg.locator('[data-lzk="schichten"]').count() === 1, 'Helfer: Schichten auf der Ebene Stand');
+  await pg.evaluate(() => { S.ui = 'modern'; S.ruhig = true; render(); }); await W();
+  ok(await pg.evaluate(() => getComputedStyle(document.querySelector('.lz-tw') || document.body).animationName) === 'none', 'Bewegung aus: keine Effekte');
+  await pg.setViewportSize({ width: 1200, height: 800 }); await W(); await shot('13_breit');
+  ok(await pg.evaluate(() => !app.classList.contains('dock') && app.getBoundingClientRect().width <= 560), 'Breit: zentriert, ohne Seitenleiste');
+  ok(!errs.length, 'Keine Fehler: ' + errs.join(' | '));
+  await br.close();
+})();

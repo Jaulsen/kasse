@@ -17,7 +17,7 @@ const UEBUNG =
     }
   })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
+const APP_VERSION = VORSCHAU ? '3.1 Vorschau' : '3.1';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
 const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
@@ -221,6 +221,7 @@ function keepDevice() {
     schrift: S.schrift,
     kachel: S.kachel,
     ruhig: S.ruhig,
+    ui: S.ui,
     uhr: S.uhr,
     installGezeigt: S.installGezeigt,
     rundgang: S.rundgang
@@ -807,6 +808,8 @@ function chipHtml() {
   const n = S.queue.length,
     off = !online();
   const label = off ? 'Offline' + (n ? ', ' + n + ' wartend' : '') : n ? n + ' werden übertragen' : 'Verbunden, alles übertragen';
+  if (modern())
+    return `<button class="lznetz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}"><i></i>${off ? 'Offline' : n ? n + ' wartend' : 'Online'}</button>`;
   return `<button class="netz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
 }
 function paintChip() {
@@ -827,8 +830,12 @@ function softRender(changed) {
 const dock = () => window.innerWidth >= 900;
 function render() {
   save();
-  const gedockt = !!(S.user && D && S.user.status === 'aktiv' && dock());
-  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '');
+  const lz = modern();
+  const gedockt = !lz && !!(S.user && D && S.user.status === 'aktiv' && dock());
+  app.className =
+    'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + (lz ? ' ui-modern' : '');
+  document.body.classList.toggle('lzbody', lz);
+  if (!lz) ui.lzGross = null;
   if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
@@ -870,7 +877,9 @@ function render() {
   const st = stand(),
     m = marktVon(st);
   const abw = Math.abs(S.uhr || 0) > 300000 ? Math.round(Math.abs(S.uhr) / 60000) : 0;
-  app.innerHTML = `<header class="top">
+  const kopf = lz
+    ? lzKopf()
+    : `<header class="top">
       <button class="logo" data-home aria-label="Zur Kasse"><img src="icon-192.png" alt=""></button>
       <button class="where" data-ort aria-label="${esc(ortZiel()[1])}">
         <small>${esc(m ? m.name : S.user.name)}</small><span>${esc(st ? st.name : 'Stand wählen')}</span></button>
@@ -878,29 +887,33 @@ function render() {
       <button class="iconbtn bellbtn${hinweisZahl() ? ' neu' : ''}" data-go="hinweise" aria-label="${hinweisZahl() ? hinweisZahl() + ' neue Nachrichten' : 'Nachrichten'}">${I.bell}${hinweisZahl() ? `<span class="badge">${hinweisZahl()}</span>` : ''}${fremdeHinweise().length ? `<span class="badge grau">${fremdeHinweise().length}</span>` : ''}</button>
       <button class="iconbtn profbtn${ui.page === 'profil' ? ' auf' : ''}" data-go="profil" aria-label="Persönlich">${esc(initials(S.user.name) || '?')}</button>
       ${gedockt ? '' : `<button class="iconbtn${ui.drawer ? ' auf' : ''}" data-burger aria-label="${ui.drawer ? 'Menü schließen' : 'Menü'}" aria-expanded="${ui.drawer}">${ui.drawer ? I.x : I.menu}</button>`}
-    </header>
+    </header>`;
+  app.innerHTML = `${kopf}
     ${uebungBand()}
     ${frLeiste()}
     ${abw ? `<div class="banner warn">Uhrzeit am Handy weicht ${abw} Min. ab</div>` : ''}
     ${main}
-    ${ui.drawer || gedockt ? drawerHtml(gedockt) : ''}`;
+    ${lz ? lzGrossHtml() : ui.drawer || gedockt ? drawerHtml(gedockt) : ''}`;
   if (!ui.drawer) ui.drawerShown = false;
   bindMain(app);
   bindUebungBand(app);
   bindFrLeiste(app);
-  app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
-  app.querySelector('[data-ort]').addEventListener('click', () => {
-    const z = ortZiel()[0];
-    verlassen(() => (z ? go(z) : home()));
-  });
-  const bu = app.querySelector('[data-burger]');
-  if (bu)
-    bu.addEventListener('click', () => {
-      ui.drawer = !ui.drawer;
-      drawerUmschalten();
+  if (lz) lzBind(app);
+  else {
+    app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
+    app.querySelector('[data-ort]').addEventListener('click', () => {
+      const z = ortZiel()[0];
+      verlassen(() => (z ? go(z) : home()));
     });
-  app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
-  if (ui.drawer || gedockt) bindDrawer(gedockt);
+    const bu = app.querySelector('[data-burger]');
+    if (bu)
+      bu.addEventListener('click', () => {
+        ui.drawer = !ui.drawer;
+        drawerUmschalten();
+      });
+    app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
+    if (ui.drawer || gedockt) bindDrawer(gedockt);
+  }
   renderSheet();
   rueckgeldFenster();
   if (ui.tour) tourZeichnen();
@@ -954,9 +967,11 @@ function ortZiel() {
 function seite(name) {
   const p = P[name];
   const titel = typeof p.titel === 'function' ? p.titel() : p.titel;
-  const eltern = p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern);
+  const eltern =
+    (p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern)) ||
+    (modern() && ui.page === name && LZ.indexOf(name) < 1 ? lzZurueck(name) : null);
   const leiste = p.leiste ? p.leiste() : '';
-  const html = `<section class="page${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
+  const html = `<section class="page${p.klasse ? ' ' + p.klasse : ''}${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
       <div class="phead">${eltern ? `<button class="pback" data-back aria-label="Zurück">${I.back}</button>` : ''}<h1>${esc(titel)}</h1>${p.kopf ? p.kopf() : ''}</div>
       <div class="pbody" id="pb">${p.body()}</div>
       ${leiste ? `<div class="pbar">${leiste}</div>` : ''}
@@ -966,7 +981,7 @@ function seite(name) {
     root => {
       const s = root.querySelector('.page');
       const b = s.querySelector('[data-back]');
-      if (b) b.addEventListener('click', () => verlassen(() => go(eltern, { zurueck: true })));
+      if (b) b.addEventListener('click', () => verlassen(() => (eltern === 'kasse' ? home() : go(eltern, { zurueck: true }))));
       s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
       aenderungMerken(s, name);
       if (p.bind) p.bind(s);
@@ -1338,7 +1353,7 @@ function uebungBeenden(neu) {
 function uebungBand() {
   if (!UEBUNG) return '';
   return VORSCHAU
-    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    ? `<div class="banner uebung"><span>Vorschau 3.1 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
     : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
@@ -1350,7 +1365,7 @@ function bindUebungBand(root) {
 /* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
 function renderVorschauStart() {
   app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
+    <p class="info-msg">Vorschau 3.1 · nichts wird gespeichert</p>
     ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
   app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
 }
@@ -1371,6 +1386,26 @@ function vorschauStarten(rolle) {
 /* ---------- Rundgang: Schritt für Schritt durch die Oberfläche ---------- */
 function tourSchritte() {
   const r = R();
+  if (modern())
+    return [
+      ['.lztitel', 'Dein Stand. Im Bild wischen: Ebene wechseln.'],
+      ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
+      ['.cell .info', 'Infos zum Produkt. Hier auch „Ausverkauft“ melden.'],
+      ['#q', 'Suchen, auch bei Tippfehlern.'],
+      ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
+      ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
+      ['#chip', 'Verbindung. Ohne Netz geht alles weiter.'],
+      ['.lzglocke', 'Glocke: Nachrichten und Bestätigungen.'],
+      [
+        '.lzpunkte',
+        'Ebenen: ' +
+          lzEbenen()
+            .map(i => LZ_NAME[i])
+            .join(', ') +
+          '.'
+      ],
+      ['.lzleiste', 'Herunterziehen: großes Menü mit allen Ständen und Märkten.']
+    ];
   return [
     ['.where', 'Dein Stand. Antippen: Stand wechseln.'],
     ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
