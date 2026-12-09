@@ -31,7 +31,7 @@ r = A(M2, { aktion: 'markt_speichern', markt: { markt_id: MK, name: 'WM Eberbach
 ok(r.vorschlag, 'Andere Marktleitung: Marktänderung als Vorschlag');
 const SID = A(M, {
   aktion: 'stand_speichern',
-  stand: { markt_id: MK, name: 'Café', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S2.benutzer_id, an: true });
@@ -57,7 +57,7 @@ ok(!A(M, { aktion: 'verantwortung', art: 'stand', ref_id: SID, modus: 'zuruecktr
 // Vorschlag Stand durch Sven (nur noch zuständig)
 r = A(S, {
   aktion: 'stand_speichern',
-  stand: { stand_id: SID, name: 'Café', kategorien: ['Gebäck'], standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { stand_id: SID, name: 'Café', kategorien: ['Gebäck'] }
 });
 ok(r.vorschlag, 'Nicht-Verantwortliche: Standänderung als Vorschlag');
 h = A(M, { aktion: 'hinweise' }, false).hinweise.find(x => x.typ === 'aenderung' && /Stand/.test(x.titel));
@@ -103,7 +103,11 @@ const morgen = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
 r = A(M, { aktion: 'markt_kopieren', markt_id: MK, name: 'WM Eberbach 2027', datum_von: morgen });
 ok(r.ok && r.staende === 1, 'Markt kopiert');
 const neuS = store['Stände'].find(z => z[store['Stände'][0].indexOf('markt_id')] === r.markt_id);
-ok(neuS[store['Stände'][0].indexOf('standzeiten')].startsWith(morgen), 'Standzeiten verschoben: ' + neuS[store['Stände'][0].indexOf('standzeiten')]);
+const neuM = store['Märkte'].find(z => z[0] === r.markt_id);
+ok(
+  String(neuM[store['Märkte'][0].indexOf('marktzeiten')]).startsWith(morgen),
+  'Marktzeiten verschoben: ' + neuM[store['Märkte'][0].indexOf('marktzeiten')]
+);
 ok(
   store['Checklisten'].filter(z => z[2] === neuS[0]).length === 3 && store['Checklisten'].filter(z => z[2] === r.markt_id).length === 1,
   'Checklisten kopiert'

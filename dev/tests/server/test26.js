@@ -23,7 +23,7 @@ const M = neu('Mara', 'Marktleitung'),
 const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM Test', datum_von: heute, datum_bis: heute } }).markt_id;
 const SID = A(M, {
   aktion: 'stand_speichern',
-  stand: { markt_id: MK, name: 'Café', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S2.benutzer_id, an: true });

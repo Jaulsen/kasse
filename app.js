@@ -311,11 +311,13 @@ function sortimentFor(st) {
     .filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
     .sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.sortierung - b.sortierung);
 }
-function inStandzeit(st, d = new Date()) {
+/* Zeiten legt der Markt fest; sie gelten für alle seine Stände */
+const marktZeiten = mid => (MAERKTE().find(m => m.markt_id === mid) || {}).zeiten || [];
+function inMarktzeit(st, d = new Date()) {
   const tag = d.toLocaleDateString('sv-SE'),
     m = d.getHours() * 60 + d.getMinutes(),
     pf = E().puffer_min || 30;
-  return ((st && st.standzeiten) || []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
+  return (st ? marktZeiten(st.markt_id) : []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
 }
 function cartLines() {
   return Object.entries(S.cart)
@@ -1664,7 +1666,7 @@ OV.install = {
 /* ---------- Stand wählen (Startseite ohne Stand) ---------- */
 function naechsteZeit(st) {
   const t = today();
-  const z = (st.standzeiten || []).find(x => x.datum >= t);
+  const z = marktZeiten(st.markt_id).find(x => x.datum >= t);
   return z ? (z.datum === t ? 'heute ' : fmtDate(z.datum) + ' ') + z.von + '–' + z.bis : '';
 }
 P.staende = {
@@ -1969,14 +1971,14 @@ function kasse() {
   }
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
   const ansehen = !ui.service && !S.nachtrag && !darfKassieren();
-  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inStandzeit(st);
+  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inMarktzeit(st);
   // Suche erst bei vielen Produkten
   const mitSuche = !!q || sortiment.length >= 20;
   const html = `
   ${ui.service ? `<div class="banner svc"><span>${ui.service === 'meine' ? 'Meine Produkte' : 'Produkte'}</span><button data-endsvc>Schließen</button></div>` : ''}
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
-  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
+  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Marktzeit</div>' : ''}
   <div class="filters">
     ${mitSuche ? `<div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}</div>` : ''}
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
