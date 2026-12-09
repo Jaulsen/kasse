@@ -16,9 +16,9 @@ const zeiten = [
   { datum: heute, von: '08:00', bis: '22:00' },
   { datum: morgen, von: '10:00', bis: '20:00' }
 ];
-const MK = call(Object.assign({ aktion: 'markt_speichern', markt: { name: 'M', datum_von: heute, datum_bis: morgen } }, F), true).markt_id;
-const S1 = call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: MK, name: 'A', standzeiten: zeiten } }, F), true).stand_id;
-const S2 = call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: MK, name: 'B', standzeiten: zeiten } }, F), true).stand_id;
+const MK = call(Object.assign({ aktion: 'markt_speichern', markt: { name: 'M', datum_von: heute, datum_bis: morgen, zeiten } }, F), true).markt_id;
+const S1 = call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: MK, name: 'A' } }, F), true).stand_id;
+const S2 = call(Object.assign({ aktion: 'stand_speichern', stand: { markt_id: MK, name: 'B' } }, F), true).stand_id;
 const MK2 = call(Object.assign({ aktion: 'markt_speichern', markt: { name: 'N', datum_von: heute, datum_bis: heute } }, F), true).markt_id;
 const aktion = (who, d, id) =>
   call({ aktion: 'sync', geraet_id: who.geraet_id, eintraege: [{ id, typ: 'Aktion', benutzer_id: who.benutzer_id, data: d }] }, true);

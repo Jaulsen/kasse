@@ -85,16 +85,29 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   // Personalplan: Tabelle über die Markttage
   await pg.evaluate(() => go('plan')); await W(800); await shot('12_plan');
   ok(await pg.locator('.ptab th').count() === 2, 'Spalten = Markttage');
-  const erste = await pg.locator('.ptab tbody tr').first().locator('.pz.ganz, .pz.teil').count();
-  const letzte = await pg.locator('.ptab tbody tr').last().locator('.pz.ganz, .pz.teil').count();
+  const erste = await pg.locator('.ptab tbody tr:not(.padd)').first().locator('.pz.ganz, .pz.teil').count();
+  const letzte = await pg.locator('.ptab tbody tr:not(.padd)').last().locator('.pz.ganz, .pz.teil').count();
   ok(erste >= letzte, 'Wer öfter da ist, steht oben');
   ok(await pg.locator('.pz.ganz', { hasText: 'Ich' }).count() === 2 && await pg.locator('.pz.teil', { hasText: '10:00–16:00' }).count() === 1, 'Ganzer Tag blau, zeitweise mit Zeit');
-  await pg.locator('.ptab tbody tr').first().locator('.pz').first().click(); await W(); await shot('13_zelle');
+  await pg.locator('.ptab tbody tr:not(.padd)').first().locator('.pz').first().click(); await W(); await shot('13_zelle');
   await pg.click('#pzs [data-s]:nth-child(2)'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
-  ok(await pg.locator('.ptab tbody tr').first().locator('.pz').first().locator('small').count() === 1, 'Stand zugeordnet');
-  await pg.click('[data-padd]'); await W(); await pg.click('#ppm [data-m="p"]'); await W(); await pg.fill('#pp-p', 'Ole'); await pg.click('[data-x="ok"]'); await W();
-  await pg.locator('.ptab tbody tr').last().locator('.pz').nth(1).click(); await W(); await pg.click('#pzz [data-g="0"]'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.ptab tbody tr:not(.padd)').first().locator('.pz').first().locator('small').count() === 1, 'Stand zugeordnet');
+  await pg.locator('[data-padd]').nth(1).click(); await W(); await shot('14_hinzufuegen');
+  ok(await pg.locator('[data-pb]').count() >= 1 && await pg.locator('#pp-p').count() === 1, 'Hinzufügen: Personenliste mit Platzhalter-Feld');
+  await pg.fill('#pp-p', 'Ole'); await pg.press('#pp-p', 'Enter'); await W();
+  ok(await pg.locator('#pzz').count() === 1, 'Nach dem Eintragen gleich bearbeiten');
+  await pg.click('#pzz [data-g="0"]'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
   ok(await pg.locator('.pz.teil', { hasText: 'Ole' }).count() === 1, 'Platzhalter mit Zeitfenster');
+  const vorher = await pg.locator('.pz.ganz').count();
+  await pg.locator('[data-padd]').first().click(); await W(); await pg.locator('[data-pb]').first().click(); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.pz.ganz').count() === vorher + 1, 'Person antippen: ganzer Tag eingetragen');
+  // Märkte: Zeiten je Markttag, Bis folgt auf Von
+  await pg.evaluate(() => go('struktur')); await pg.waitForSelector('[data-med]'); await pg.locator('[data-med]').first().click(); await W();
+  ok(await pg.locator('.zrow').count() === 2, 'Zeiten je Markttag');
+  const von = await pg.inputValue('#me-v');
+  await pg.fill('#me-v', new Date(new Date(von + 'T12:00:00').getTime() + 864e5).toLocaleDateString('sv-SE')); await pg.dispatchEvent('#me-v', 'change'); await W(); await shot('15_markt');
+  ok(await pg.inputValue('#me-b') === new Date(new Date(von + 'T12:00:00').getTime() + 2 * 864e5).toLocaleDateString('sv-SE'), 'Bis = Von + 1 Tag');
+  await pg.evaluate(() => go('struktur')); await W();
   // Standleitung
   await start('Standleitung');
   await pg.click('[data-burger]'); await W(); await shot('13_menu_sl');

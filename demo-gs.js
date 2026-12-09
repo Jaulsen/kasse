@@ -76,8 +76,8 @@ const TABS = {
     'suchbegriffe',
     'offen_preis'
   ],
-  Märkte: ['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'archiviert', 'notiz', 'gruppe_id'],
-  Stände: ['stand_id', 'markt_id', 'name', 'kategorien', 'standzeiten', 'archiviert', 'notiz'],
+  Märkte: ['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'marktzeiten', 'archiviert', 'notiz', 'gruppe_id'],
+  Stände: ['stand_id', 'markt_id', 'name', 'kategorien', 'archiviert', 'notiz'],
   Zuständigkeiten: ['art', 'ref_id', 'benutzer_id', 'verantwortlich', 'erstellt_von', 'erstellt_am'],
   Preise: ['markt_id', 'produkt_id', 'preis', 'geaendert_von', 'geaendert_am'],
   Benutzer: [
@@ -384,6 +384,7 @@ function neuerDatenstand_() {
 }
 function merke_(t) {
   if (OHNE_DATENSTAND.indexOf(t.name) < 0) geschrieben_ = true;
+  if (t.name === 'Märkte' || t.name === 'Stände') delete cache_.marktzeiten;
 }
 
 function antwort_(obj) {
@@ -975,7 +976,7 @@ function standPruefen_(b, standId, recht) {
   if (!standRecht_(b, standId, recht)) throw new Error('Keine Berechtigung für diesen Stand.');
 }
 
-function standzeiten_(text) {
+function zeitenLesen_(text) {
   return txt_(text)
     .split(/[;\n]/)
     .map(txt_)
@@ -989,11 +990,49 @@ function standzeiten_(text) {
       return a.datum + a.von < b.datum + b.von ? -1 : 1;
     });
 }
-function innerhalbStandzeit_(stand, zeit) {
+/* Zeiten gelten für den ganzen Markt, je Markttag. Ohne eigene Zeiten (vor 3.0): Spanne der früheren Standzeiten, sonst wie der Vortag bzw. 10–20 Uhr */
+function marktzeiten_(m) {
+  if (!m) return [];
+  const id = txt_(m.markt_id),
+    memo = (cache_.marktzeiten = cache_.marktzeiten || {});
+  if (memo[id]) return memo[id];
+  const t = {};
+  const merken = function (x) {
+    const y = (t[x.datum] = t[x.datum] || { datum: x.datum, von: x.von, bis: x.bis });
+    if (x.von < y.von) y.von = x.von;
+    if (x.bis > y.bis) y.bis = x.bis;
+  };
+  const eigene = zeitenLesen_(m.marktzeiten);
+  if (eigene.length) eigene.forEach(merken);
+  else
+    tab_('Stände')
+      .zeilen.filter(function (s) {
+        return txt_(s.markt_id) === id && !ja_(s.archiviert);
+      })
+      .forEach(function (s) {
+        zeitenLesen_(s.standzeiten).forEach(merken);
+      });
+  let vor = { von: '10:00', bis: '20:00' };
+  return (memo[id] = marktTage_(m).map(function (d) {
+    vor = t[d] || { datum: d, von: vor.von, bis: vor.bis };
+    return vor;
+  }));
+}
+function marktTage_(m) {
+  const tage = [],
+    a = tag_(m.datum_von),
+    e = tag_(m.datum_bis) || a;
+  if (a) for (let d = a; d <= e && tage.length < 31; d = plusTage_(d, 1)) tage.push(d);
+  return tage;
+}
+const standzeiten_ = function (stand) {
+  return stand ? marktzeiten_(markt_(stand.markt_id)) : [];
+};
+function innerhalbMarktzeit_(stand, zeit) {
   const d = zeit instanceof Date ? zeit : new Date(zeit);
   const tag = tag_(d),
     min = minuten_(Utilities.formatDate(d, TZ, 'HH:mm'));
-  return standzeiten_(stand && stand.standzeiten).some(function (z) {
+  return standzeiten_(stand).some(function (z) {
     return z.datum === tag && min >= minuten_(z.von) - PUFFER_MIN && min <= minuten_(z.bis) + PUFFER_MIN;
   });
 }
@@ -1456,6 +1495,7 @@ function gemeinsam_(b) {
         ort: txt_(z.ort),
         datum_von: tag_(z.datum_von),
         datum_bis: tag_(z.datum_bis),
+        zeiten: marktzeiten_(z),
         gruppe_id: txt_(z.gruppe_id)
       };
     });
@@ -1473,8 +1513,7 @@ function gemeinsam_(b) {
         stand_id: txt_(z.stand_id),
         markt_id: txt_(z.markt_id),
         name: txt_(z.name),
-        kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String),
-        standzeiten: standzeiten_(z.standzeiten)
+        kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String)
       };
     });
   const preise = tab_('Preise')
@@ -1724,7 +1763,7 @@ function bonSpeichern_(d, p, en, bons) {
   } else if (b) {
     if (!kann_(b, 'kassieren')) hinweise.push('ohne Recht Kassieren');
     else if (!eingeteiltAm_(d.benutzer_id, tag_(zeit))[standId] && !standLeitet_(b, standId)) hinweise.push('nicht eingeteilt');
-    if (s && !innerhalbStandzeit_(s, zeit)) hinweise.push('außerhalb Standzeit');
+    if (s && !innerhalbMarktzeit_(s, zeit)) hinweise.push('außerhalb Marktzeit');
   }
   if (hinweise.length) geschrieben_ = true; // Hinweis an die Leitung
   const storniert = d.status === 'storniert';
@@ -3141,6 +3180,7 @@ function struktur_(p) {
         ort: txt_(z.ort),
         datum_von: tag_(z.datum_von),
         datum_bis: tag_(z.datum_bis),
+        zeiten: marktzeiten_(z),
         archiviert: ja_(z.archiviert),
         gruppe_id: txt_(z.gruppe_id),
         recht: marktRecht_(b, z.markt_id),
@@ -3167,7 +3207,6 @@ function struktur_(p) {
         name: txt_(z.name),
         archiviert: ja_(z.archiviert),
         kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String),
-        standzeiten: standzeiten_(z.standzeiten),
         recht: standRecht_(b, z.stand_id),
         aendern: standAendern_(b, z.stand_id),
         leitung: zust.filter(function (x) {
@@ -3213,7 +3252,7 @@ function struktur_(p) {
 /* Nächster Standtag: wie viele Minuten der Standzeit niemand eingeteilt ist */
 function planLuecke_(stand) {
   const h = heute_();
-  const z = standzeiten_(stand.standzeiten).filter(function (x) {
+  const z = standzeiten_(stand).filter(function (x) {
     return x.datum >= h;
   })[0];
   if (!z) return null;
@@ -3259,7 +3298,10 @@ function marktSpeichern_(p) {
       if (!marktAendern_(b, d.markt_id))
         return vorschlag_(b, 'markt', txt_(d.markt_id), 'markt:' + txt_(d.markt_id), {
           titel: 'Änderung Markt ' + txt_(z.name),
-          text: aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) + (d.archiviert && !ja_(z.archiviert) ? ' archivieren' : ''),
+          text:
+            aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) +
+            (zeitenGeaendert_(z, marktWerte_(d)) ? ' Zeiten' : '') +
+            (d.archiviert && !ja_(z.archiviert) ? ' archivieren' : ''),
           markt: d
         });
       marktUebernehmen_(d, b);
@@ -3291,14 +3333,26 @@ function marktWerte_(d) {
   const datum = function (v) {
     return /^\d{4}-\d{2}-\d{2}$/.test(txt_(v)) ? alsText_(txt_(v)) : '';
   };
-  return {
-    name: txt_(d.name),
-    ort: txt_(d.ort),
-    datum_von: datum(d.datum_von),
-    datum_bis: datum(d.datum_bis || d.datum_von),
-    archiviert: d.archiviert ? 'JA' : 'NEIN'
-  };
+  const von = datum(d.datum_von),
+    bis = datum(d.datum_bis || d.datum_von);
+  if (von && bis && tag_(bis) < tag_(von)) throw new Error('Bis liegt vor Von.');
+  const w = { name: txt_(d.name), ort: txt_(d.ort), datum_von: von, datum_bis: bis, archiviert: d.archiviert ? 'JA' : 'NEIN' };
+  if (!Array.isArray(d.zeiten)) return w;
+  w.marktzeiten = d.zeiten
+    .filter(function (x) {
+      const t = txt_(x.datum);
+      return /^\d{4}-\d{2}-\d{2}$/.test(t) && t >= tag_(von) && t <= tag_(bis) && uhr_(x.von) && uhr_(x.bis);
+    })
+    .map(function (x) {
+      if (minuten_(uhr_(x.bis)) <= minuten_(uhr_(x.von))) throw new Error('Zeiten am ' + kurzTag_(x.datum) + ' prüfen.');
+      return txt_(x.datum) + ' ' + uhr_(x.von) + '-' + uhr_(x.bis);
+    })
+    .join('; ');
+  return w;
 }
+const zeitenGeaendert_ = function (z, w) {
+  return w.marktzeiten !== undefined && w.marktzeiten !== txt_(z.marktzeiten);
+};
 function marktUebernehmen_(d, b) {
   const t = tab_('Märkte'),
     z = markt_(d.markt_id);
@@ -3306,6 +3360,7 @@ function marktUebernehmen_(d, b) {
   const w = marktWerte_(d);
   const was =
     aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) +
+    (zeitenGeaendert_(z, w) ? ' Zeiten' : '') +
     (w.archiviert !== (ja_(z.archiviert) ? 'JA' : 'NEIN') ? (w.archiviert === 'JA' ? ' archiviert' : ' aus Archiv') : '');
   if (was) protokoll_('Märkte', b, txt_(z.name) + ': ' + was);
   Object.keys(w).forEach(function (k) {
@@ -3327,14 +3382,6 @@ function standSpeichern_(p) {
   const b = auth_(p);
   const d = p.stand || {};
   if (!txt_(d.name)) throw new Error('Name fehlt.');
-  const m = markt_(txt_(d.markt_id) || (stand_(d.stand_id) || {}).markt_id);
-  if (m && !d.archiviert && tag_(m.datum_von) && tag_(m.datum_bis))
-    (Array.isArray(d.standzeiten) ? d.standzeiten : []).forEach(function (x) {
-      if (txt_(x.datum) < tag_(m.datum_von) || txt_(x.datum) > tag_(m.datum_bis))
-        throw new Error(
-          'Standzeit am ' + kurzTag_(x.datum) + ' liegt außerhalb des Markts (' + kurzTag_(m.datum_von) + '–' + kurzTag_(m.datum_bis) + ').'
-        );
-    });
   return sperre_(function () {
     if (txt_(d.stand_id)) {
       const z = stand_(d.stand_id);
@@ -3349,7 +3396,6 @@ function standSpeichern_(p) {
         const w = standWerte_(d),
           was = [];
         if (w.name !== txt_(z.name)) was.push('Name');
-        if (w.standzeiten !== txt_(z.standzeiten)) was.push('Standzeiten');
         if (w.kategorien !== (txt_(z.kategorien) || 'ALLE')) was.push('Sortiment');
         if (!was.length) return { ok: true, stand_id: txt_(d.stand_id) };
         return vorschlag_(b, 'stand', txt_(d.stand_id), 'stand:' + txt_(d.stand_id), {
@@ -3371,17 +3417,9 @@ function standSpeichern_(p) {
   });
 }
 function standWerte_(d) {
-  const zeiten = (Array.isArray(d.standzeiten) ? d.standzeiten : [])
-    .filter(function (x) {
-      return /^\d{4}-\d{2}-\d{2}$/.test(txt_(x.datum)) && uhr_(x.von) && uhr_(x.bis);
-    })
-    .map(function (x) {
-      return txt_(x.datum) + ' ' + uhr_(x.von) + '-' + uhr_(x.bis);
-    });
   return {
     name: txt_(d.name),
     kategorien: d.kategorien === 'ALLE' || !Array.isArray(d.kategorien) || !d.kategorien.length ? 'ALLE' : d.kategorien.map(txt_).join(';'),
-    standzeiten: zeiten.join('; '),
     archiviert: d.archiviert ? 'JA' : 'NEIN'
   };
 }
@@ -3392,7 +3430,6 @@ function standUebernehmen_(d, b) {
   const w = standWerte_(d),
     was = [];
   if (w.name !== txt_(z.name)) was.push('Name ' + w.name);
-  if (w.standzeiten !== txt_(z.standzeiten)) was.push('Standzeiten');
   if (w.kategorien !== (txt_(z.kategorien) || 'ALLE')) was.push('Sortiment');
   if (w.archiviert !== (ja_(z.archiviert) ? 'JA' : 'NEIN')) was.push(w.archiviert === 'JA' ? 'archiviert' : 'aus Archiv');
   if (was.length) protokoll_('Stände', b, txt_(z.name) + ': ' + was.join(', '));
@@ -3530,8 +3567,8 @@ function startDatum_(art, ref) {
     const m = markt_(ref);
     return m ? tag_(m.datum_von) : '';
   }
-  const z = standzeiten_((stand_(ref) || {}).standzeiten)[0];
-  return z ? z.datum : '';
+  const s = stand_(ref);
+  return s ? startDatum_('markt', s.markt_id) : '';
 }
 function plusTage_(datum, n) {
   return datum ? tag_(new Date(new Date(datum + 'T12:00:00').getTime() + n * 864e5)) : '';
@@ -3784,6 +3821,11 @@ function marktKopieren_(p) {
       ck = tab_('Checklisten'),
       pr = tab_('Preise');
     const mid = neueId_(mt, 'markt_id', 'MK');
+    const zeiten = marktzeiten_(alt)
+      .map(function (z) {
+        return plusTage_(z.datum, versatz) + ' ' + z.von + '-' + z.bis;
+      })
+      .join('; ');
     anhaengen_(mt, [
       {
         markt_id: mid,
@@ -3791,6 +3833,7 @@ function marktKopieren_(p) {
         ort: txt_(alt.ort),
         datum_von: alsText_(txt_(p.datum_von)),
         datum_bis: alsText_(plusTage_(tag_(alt.datum_bis) || altStart, versatz) || txt_(p.datum_von)),
+        marktzeiten: zeiten,
         archiviert: 'NEIN',
         gruppe_id: txt_(alt.gruppe_id)
       }
@@ -3833,14 +3876,7 @@ function marktKopieren_(p) {
       })
       .forEach(function (x) {
         const sid = neueId_(st, 'stand_id', 'S');
-        const zeiten = standzeiten_(x.standzeiten)
-          .map(function (z) {
-            return plusTage_(z.datum, versatz) + ' ' + z.von + '-' + z.bis;
-          })
-          .join('; ');
-        anhaengen_(st, [
-          { stand_id: sid, markt_id: mid, name: txt_(x.name), kategorien: txt_(x.kategorien), standzeiten: zeiten, archiviert: 'NEIN' }
-        ]);
+        anhaengen_(st, [{ stand_id: sid, markt_id: mid, name: txt_(x.name), kategorien: txt_(x.kategorien), archiviert: 'NEIN' }]);
         zt.zeilen
           .filter(function (z) {
             return txt_(z.art) === 'stand' && txt_(z.ref_id) === txt_(x.stand_id);

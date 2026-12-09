@@ -28,6 +28,12 @@ ok(r.ok && r.benutzer.rolle === 'Admin', 'erste Anmeldung Admin');
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
 ok(!call({ aktion: 'anmelden', name: 'Fremd', pin: '1111', geraet_id: 'gX' }, true).ok, 'ohne Einladung keine Registrierung');
 ok(call({ aktion: 'stammdaten', benutzer_id: 'xyz', geraet_id: 'g' }).abgemeldet, 'Stammdaten nur für Angemeldete');
+ok(
+  call(Object.assign({ aktion: 'stammdaten' }, F))
+    .maerkte[0].zeiten.map(z => z.datum + ' ' + z.von + '-' + z.bis)
+    .join('; ') === '2026-11-28 10:00-20:00; 2026-11-29 10:00-20:00',
+  'Marktzeiten aus früheren Standzeiten'
+);
 
 // invite Marktleitung Maria, Standleitung Sven, Helfer Hans
 const einladen = (name, von) => call(Object.assign({ aktion: 'einladung_erstellen', name }, von), true).token;
@@ -53,7 +59,7 @@ r = call(
   Object.assign(
     {
       aktion: 'stand_speichern',
-      stand: { markt_id: MK, name: 'Waffelstand', kategorien: ['Gebäck', 'Pfand'], standzeiten: [{ datum: heute, von, bis }] }
+      stand: { markt_id: MK, name: 'Waffelstand', kategorien: ['Gebäck', 'Pfand'] }
     },
     M
   ),
@@ -178,7 +184,7 @@ call(
 const V = store['Verkäufe'];
 const hin = id => V.find(r => r[0] === id)[col('Verkäufe', 'hinweis')];
 ok(hin('B1') === '', 'Bon in Schicht/Standzeit ohne Hinweis');
-ok(/außerhalb Standzeit/.test(hin('B2')), 'Bon außerhalb Standzeit markiert: ' + hin('B2'));
+ok(/außerhalb Marktzeit/.test(hin('B2')), 'Bon außerhalb Marktzeit markiert: ' + hin('B2'));
 hw = call(Object.assign({ aktion: 'hinweise' }, SV)).hinweise;
 const hb = hw.find(h => h.typ === 'bon');
 ok(hb && hb.id === 'B2', 'Hinweis zu bestätigen');
@@ -221,22 +227,10 @@ ok(st.staende.length === 1 && st.maerkte.length === 1, 'Struktur: Standleitung s
 st = call(Object.assign({ aktion: 'struktur' }, F));
 ok(st.maerkte.length === 2 && st.personen.length >= 3, 'Struktur: Admin sieht alles');
 // archive stand by Standleitung
-r = call(
-  Object.assign(
-    { aktion: 'stand_speichern', stand: { stand_id: S1, name: 'Waffelstand', kategorien: 'ALLE', standzeiten: [], archiviert: true } },
-    SV
-  ),
-  true
-);
+r = call(Object.assign({ aktion: 'stand_speichern', stand: { stand_id: S1, name: 'Waffelstand', kategorien: 'ALLE', archiviert: true } }, SV), true);
 ok(!r.ok && /Marktverantwortliche/.test(r.fehler), 'Standleitung kann nicht archivieren');
 ok(
-  call(
-    Object.assign(
-      { aktion: 'stand_speichern', stand: { stand_id: S1, name: 'Waffelstand', kategorien: 'ALLE', standzeiten: [], archiviert: true } },
-      M
-    ),
-    true
-  ).ok,
+  call(Object.assign({ aktion: 'stand_speichern', stand: { stand_id: S1, name: 'Waffelstand', kategorien: 'ALLE', archiviert: true } }, M), true).ok,
   'Verantwortliche archiviert'
 );
 ok(!call(Object.assign({ aktion: 'stammdaten' }, HA)).staende.some(s => s.stand_id === S1), 'archivierter Stand verschwindet');

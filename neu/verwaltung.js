@@ -70,7 +70,6 @@ function standDaten(st, eltern, personen) {
     markt_id: st ? st.markt_id : ui.neuMarkt,
     name: st ? st.name : '',
     kategorien: st ? (st.kategorien === 'ALLE' ? 'ALLE' : st.kategorien.slice()) : 'ALLE',
-    standzeiten: st ? st.standzeiten.map(z => Object.assign({}, z)) : [],
     leitung: st && st.leitung ? st.leitung.map(l => l.benutzer_id) : [],
     personen: personen || null,
     eltern
@@ -81,11 +80,6 @@ function seErfassen(root) {
   const se = ui.se;
   const n = root.querySelector('#se-n');
   if (n) se.name = n.value.trim();
-  se.standzeiten = [...root.querySelectorAll('.zrow')].map(r => ({
-    datum: r.querySelector('[data-zd]').value,
-    von: r.querySelector('[data-zv]').value,
-    bis: r.querySelector('[data-zb]').value
-  }));
 }
 /* Produkte im Sortiment ein- und ausblenden: wirkt sofort, ausgeblendete fehlen in der Kasse */
 function sortimentSchalter(se) {
@@ -119,11 +113,7 @@ P.standedit = {
   body: () => {
     const se = ui.se,
       alle = se.kategorien === 'ALLE';
-    const m = MAERKTE().find(x => x.markt_id === se.markt_id);
     return `<div class="field"><label for="se-n">Name</label><input id="se-n" value="${esc(se.name)}"></div>
-      <h3 class="sub">Standzeiten${m ? ' · ' + esc(m.name) : ''}</h3>
-      ${se.standzeiten.map((z, i) => `<div class="zrow"><input type="date" data-zd value="${esc(z.datum)}" aria-label="Datum"><input type="time" data-zv value="${esc(z.von)}" aria-label="von"><input type="time" data-zb value="${esc(z.bis)}" aria-label="bis"><button class="del" data-zx="${i}" aria-label="Tag entfernen">${I.trash}</button></div>`).join('')}
-      <button class="mini-btn" style="margin:0;align-self:flex-start" data-x="ztag">+ Tag</button>
       <h3 class="sub">Sortiment</h3>
       <div class="chips wrap">
         <button class="chip" data-kat="ALLE" aria-pressed="${alle}">Alle</button>
@@ -164,20 +154,6 @@ P.standedit = {
       const b = root.querySelector(`[data-x="${k}"]`);
       if (b) b.addEventListener('click', () => f(b));
     };
-    x('ztag', () => {
-      seErfassen(root);
-      const letzte = se.standzeiten[se.standzeiten.length - 1];
-      const d = letzte && letzte.datum ? new Date(new Date(letzte.datum + 'T12:00:00').getTime() + 864e5).toLocaleDateString('sv-SE') : today();
-      se.standzeiten.push({ datum: d, von: letzte ? letzte.von : '10:00', bis: letzte ? letzte.bis : '20:00' });
-      render();
-    });
-    root.querySelectorAll('[data-zx]').forEach(b =>
-      b.addEventListener('click', () => {
-        seErfassen(root);
-        se.standzeiten.splice(+b.dataset.zx, 1);
-        render();
-      })
-    );
     root.querySelectorAll('[data-sorti]').forEach(b =>
       b.addEventListener('click', () => {
         seErfassen(root);
@@ -236,18 +212,11 @@ P.standedit = {
     const speichern = async archiviert => {
       seErfassen(root);
       if (!se.name) return toast('Name fehlt');
-      if (se.standzeiten.some(z => !z.datum || !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Standzeiten prüfen');
-      const mk = MAERKTE().find(x => x.markt_id === se.markt_id);
-      if (mk && !archiviert) {
-        const aus = se.standzeiten.find(z => z.datum < mk.datum_von || z.datum > mk.datum_bis);
-        if (aus) return toast('Standzeit ' + fmtDate(aus.datum) + ' liegt außerhalb des Markts');
-      }
       const daten = {
         stand_id: se.stand_id,
         markt_id: se.markt_id,
         name: se.name,
         kategorien: se.kategorien,
-        standzeiten: se.standzeiten,
         archiviert: !!archiviert
       };
       let r;
@@ -259,7 +228,7 @@ P.standedit = {
           if (archiviert) D.staende = (D.staende || []).filter(x => x.stand_id !== se.stand_id);
           else {
             const x = (D.staende || []).find(x => x.stand_id === se.stand_id);
-            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien, standzeiten: se.standzeiten.map(z => Object.assign({}, z)) });
+            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien });
           }
           lsSet(KEY_DATA, D);
         }
@@ -390,7 +359,17 @@ P.struktur = {
   bind: root => {
     const x = L.struktur || {};
     root.querySelector('[data-neu]').addEventListener('click', () => {
-      ui.me = { markt_id: '', name: '', ort: '', datum_von: today(), datum_bis: today(), archiviert: false, leitung: [], leitungAlt: [] };
+      ui.me = {
+        markt_id: '',
+        name: '',
+        ort: '',
+        datum_von: today(),
+        datum_bis: plusTag(today(), 1),
+        zeiten: [],
+        archiviert: false,
+        leitung: [],
+        leitungAlt: []
+      };
       go('marktedit');
     });
     const ar = root.querySelector('[data-archiv]');
@@ -428,7 +407,7 @@ P.struktur = {
     root.querySelectorAll('[data-med]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.med);
-        ui.me = Object.assign({}, m, { leitung: m.leitung.map(l => l.benutzer_id) });
+        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)), leitung: m.leitung.map(l => l.benutzer_id) });
         ui.me.leitungAlt = ui.me.leitung.slice();
         go('marktedit');
       })
@@ -463,6 +442,16 @@ function standAmpelPills(s) {
   if (s.check && s.check[1]) out.push(ampelPill(s.check[0] === s.check[1] ? 'gr' : 'ge', '✓ ' + s.check[0] + '/' + s.check[1]));
   return out.join('');
 }
+const plusTag = (d, n) => new Date(new Date(d + 'T12:00:00').getTime() + n * 864e5).toLocaleDateString('sv-SE');
+/* Je Markttag eine Zeile; vorhandene Zeiten bleiben, neue Tage übernehmen die Zeit des Vortags */
+function meTage(m) {
+  const l = [];
+  for (let d = m.datum_von; d && d <= (m.datum_bis || m.datum_von) && l.length < 31; d = plusTag(d, 1)) {
+    const v = l[l.length - 1];
+    l.push(m.zeiten.find(z => z.datum === d) || { datum: d, von: v ? v.von : '10:00', bis: v ? v.bis : '20:00' });
+  }
+  return (m.zeiten = l);
+}
 P.marktedit = {
   form: true,
   eltern: 'struktur',
@@ -473,6 +462,12 @@ P.marktedit = {
     return `<div class="field"><label for="me-n">Name</label><input id="me-n" value="${esc(m.name)}"></div>
       <div class="field"><label for="me-o">Ort</label><input id="me-o" value="${esc(m.ort)}"></div>
       <div class="formrow"><div class="field"><label for="me-v">Von</label><input type="date" id="me-v" value="${esc(m.datum_von)}"></div><div class="field"><label for="me-b">Bis</label><input type="date" id="me-b" value="${esc(m.datum_bis)}"></div></div>
+      ${meTage(m)
+        .map(
+          z =>
+            `<div class="zrow"><span>${fmtDate(z.datum)}</span><input type="time" step="900" data-zv="${z.datum}" value="${esc(z.von)}" aria-label="von"><input type="time" step="900" data-zb="${z.datum}" value="${esc(z.bis)}" aria-label="bis"></div>`
+        )
+        .join('')}
       ${kann('admin') && GRUPPEN_L().length ? `<div class="field"><label for="me-g">${GRUPPE}</label><select id="me-g">${optionen([['', 'alle ' + GRUPPEN]].concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), m.gruppe_id === undefined ? S.user.gruppe_id : m.gruppe_id)}</select></div>` : ''}
       ${
         R().markt === 'alle' && !m.markt_id
@@ -506,10 +501,25 @@ P.marktedit = {
       m.ort = val(root, '#me-o');
       m.datum_von = val(root, '#me-v');
       m.datum_bis = val(root, '#me-b');
+      m.zeiten.forEach(z => {
+        const v = root.querySelector(`[data-zv="${z.datum}"]`),
+          b = root.querySelector(`[data-zb="${z.datum}"]`);
+        if (v) z.von = v.value;
+        if (b) z.bis = b.value;
+      });
       const a = root.querySelector('#me-a');
       if (a) m.archiviert = a.checked;
       if (root.querySelector('#me-g')) m.gruppe_id = val(root, '#me-g');
     };
+    root.querySelector('#me-v').addEventListener('change', () => {
+      erfassen();
+      if (m.datum_von) m.datum_bis = plusTag(m.datum_von, 1);
+      render();
+    });
+    root.querySelector('#me-b').addEventListener('change', () => {
+      erfassen();
+      render();
+    });
     root.querySelectorAll('[data-ml]').forEach(b =>
       b.addEventListener('click', () => {
         erfassen();
@@ -523,6 +533,8 @@ P.marktedit = {
       tue(b, async () => {
         erfassen();
         if (!m.name) return toast('Name fehlt');
+        if (!m.datum_von || m.datum_bis < m.datum_von) return toast('Datum prüfen');
+        if (meTage(m).some(z => !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Zeiten prüfen');
         const r = await call({ aktion: 'markt_speichern', markt: m }, true);
         if (!r.ok) return;
         if (r.vorschlag) {
@@ -552,7 +564,7 @@ P.kopieren = {
   form: true,
   eltern: 'struktur',
   titel: 'Markt kopieren',
-  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Stände, Standzeiten (auf die neuen Tage verschoben), Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
+  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
     <div class="field"><label for="kp-d">Erster Markttag</label><input type="date" id="kp-d" value="${esc(ui.kp.datum_von)}"></div>`,
   leiste: () => '<button class="btn wide" data-kp>Kopieren</button>',

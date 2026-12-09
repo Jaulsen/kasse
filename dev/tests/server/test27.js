@@ -19,10 +19,13 @@ const M = neu('Mara', 'Marktleitung'),
   S = neu('Sina', 'Standleitung'),
   H = neu('Hugo'),
   H2 = neu('Hanna');
-const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM Test', datum_von: heute, datum_bis: heute } }).markt_id;
+const MK = A(M, {
+  aktion: 'markt_speichern',
+  markt: { name: 'WM Test', datum_von: heute, datum_bis: heute, zeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+}).markt_id;
 const SID = A(M, {
   aktion: 'stand_speichern',
-  stand: { markt_id: MK, name: 'Café', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
 const q = (who, id, typ, data) =>
@@ -158,7 +161,7 @@ const pz = store['Produkte'].find(z => z[0] === 'PX7K2M9Q');
 ok(anz() === p0 + 1 && /^px7k2m9q_/.test(pz[col('Produkte', 'bild')]), 'Neues Produkt mit Geräte-ID und Bild, nicht doppelt');
 r = q(M, 's1', 'Aktion', {
   aktion: 'stand_speichern',
-  stand: { stand_id: SID, markt_id: MK, name: 'Café Süd', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { stand_id: SID, markt_id: MK, name: 'Café Süd' }
 });
 ok(r.erledigt.includes('s1') && store['Stände'].find(z => z[0] === SID)[col('Stände', 'name')] === 'Café Süd', 'Stand über Warteschlange');
 

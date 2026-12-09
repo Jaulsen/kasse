@@ -303,7 +303,8 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .check input { width: 20px; height: 20px; accent-color: var(--green); }
   .chips.wrap { flex-wrap: wrap; overflow: visible; padding: 0; }
   .chips.plan { padding: 0; }
-  .zrow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .zrow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: center; margin-bottom: 6px; }
+  .zrow span { font-weight: 700; font-size: 14px; }
   .zrow input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 3px; font-size: 13px; background: var(--surface); }
   .linkbox { background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 12px; font-size: 13px; word-break: break-all; user-select: all; -webkit-user-select: all; }
   .danger-t { color: var(--danger) !important; }
@@ -429,10 +430,8 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   #app.schrift-2 :is(.phead, .pbody, .pbar, .sheet, .dbody, .dhead, .filters, .kfuss, .banner, .rgeld, .screen .start) { zoom: 1.14; }
   #app.schrift-3 :is(.phead, .pbody, .pbar, .sheet, .dbody, .dhead, .filters, .kfuss, .banner, .rgeld, .screen .start) { zoom: 1.3; }
   #app:is(.schrift-2, .schrift-3) .formrow { grid-template-columns: minmax(0, 1fr); }
-  #app:is(.schrift-2, .schrift-3) .zrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; }
-  #app:is(.schrift-2, .schrift-3) .zrow [data-zd] { grid-column: 1 / -1; }
-  #app:is(.schrift-2, .schrift-3) .zrow [data-zx] { grid-row: 1; grid-column: 3; }
-  #app:is(.schrift-2, .schrift-3) .zrow [data-zd] { grid-column: 1 / 3; }
+  #app:is(.schrift-2, .schrift-3) .zrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #app:is(.schrift-2, .schrift-3) .zrow span { grid-column: 1 / -1; }
   #app.schrift-2 .vorschau { zoom: .877; } #app.schrift-3 .vorschau { zoom: .77; }
   textarea.fest { resize: none; }
   .vorschau { border: 1px dashed var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; background: var(--bg); }
@@ -643,6 +642,12 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .pz small { font-size: 11.5px; font-weight: 700; }
   .pz.ganz { background: var(--blue); color: #fff; }
   .pz.teil { background: var(--blue-soft); color: var(--blue); }
+  .pz.plus { border-color: var(--line); align-items: center; color: var(--muted); }
+  .pz.plus svg { width: 18px; height: 18px; }
+  .menu .pph { display: flex; align-items: center; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 16px; }
+  .pph input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font: inherit; color: var(--ink); padding: 8px 10px; }
+  .pph .mini-btn { margin: 0; padding: 8px 10px; }
+  .pph .mini-btn svg { width: 16px; height: 16px; display: block; }
 
   /* 2.7.1 Fritteuse */
   .fritteuse { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #3B463E; border-radius: 18px; padding: 14px 12px 18px; box-shadow: inset 0 -6px 0 #2A332D; }
