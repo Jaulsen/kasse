@@ -116,32 +116,8 @@ P.bons = {
 };
 
 /* ---------- Schichten: je Markt und Tag ganz oder mit Zeitfenster; den Stand legt die Leitung fest ---------- */
-/* Tage eines Markts ab heute, mit der Spanne der Standzeiten */
-function marktTage(mid) {
-  const t = {};
-  STAENDE()
-    .filter(s => s.markt_id === mid)
-    .forEach(s =>
-      (s.standzeiten || []).forEach(z => {
-        const x = (t[z.datum] = t[z.datum] || { datum: z.datum, von: z.von, bis: z.bis });
-        if (z.von < x.von) x.von = z.von;
-        if (z.bis > x.bis) x.bis = z.bis;
-      })
-    );
-  const m = MAERKTE().find(x => x.markt_id === mid);
-  if (!Object.keys(t).length && m && m.datum_von)
-    for (
-      let d = new Date(m.datum_von + 'T12:00:00');
-      d.toLocaleDateString('sv-SE') <= (m.datum_bis || m.datum_von);
-      d = new Date(d.getTime() + 864e5)
-    ) {
-      const k = d.toLocaleDateString('sv-SE');
-      t[k] = { datum: k, von: '10:00', bis: '20:00' };
-    }
-  return Object.values(t)
-    .filter(x => x.datum >= today())
-    .sort((a, b) => a.datum.localeCompare(b.datum));
-}
+/* Tage eines Markts ab heute */
+const marktTage = mid => marktZeiten(mid).filter(x => x.datum >= today());
 /* Märkte mit kommenden Tagen, in der Reihenfolge der Veranstaltung */
 const kommendeMaerkte = () =>
   MAERKTE()
@@ -257,9 +233,6 @@ P.plan = {
       const k = planKey(s);
       (zeilen[k] = zeilen[k] || { name: s.name, benutzer_id: s.benutzer_id, tage: {} }).tage[s.datum] = s;
     });
-    (ui.planNeu || []).forEach(p => {
-      if (!zeilen[p.key]) zeilen[p.key] = { name: p.name, benutzer_id: p.benutzer_id, tage: {} };
-    });
     const reihen = Object.entries(zeilen).sort(
       (a, b) => Object.keys(b[1].tage).length - Object.keys(a[1].tage).length || a[1].name.localeCompare(b[1].name)
     );
@@ -272,19 +245,14 @@ P.plan = {
       }</button></td>`;
     };
     return `${l.length > 1 ? `<div class="chips daytabs">${l.map(({ m }) => `<button class="chip" data-pm="${esc(m.markt_id)}" aria-pressed="${m.markt_id === ui.pm}">${esc(m.name)}</button>`).join('')}</div>` : ''}
-      ${
-        reihen.length
-          ? `<div class="ptab"><table><thead><tr>${tage.map(z => `<th>${tagKopf(z.datum)[0]}<small>${tagKopf(z.datum)[1]}</small></th>`).join('')}</tr></thead>
-        <tbody>${reihen.map(([k, r]) => `<tr>${tage.map(z => zelle(k, r, z)).join('')}</tr>`).join('')}</tbody></table></div>`
-          : listeLeer('Noch niemand eingetragen')
-      }`;
+      <div class="ptab"><table><thead><tr>${tage.map(z => `<th>${tagKopf(z.datum)[0]}<small>${tagKopf(z.datum)[1]}</small></th>`).join('')}</tr></thead>
+        <tbody>${reihen.map(([k, r]) => `<tr>${tage.map(z => zelle(k, r, z)).join('')}</tr>`).join('')}
+        <tr class="padd">${tage.map(z => `<td><button class="pz plus" data-padd="${z.datum}" aria-label="Person hinzufügen">${I.plus}</button></td>`).join('')}</tr></tbody></table></div>`;
   },
-  leiste: () => (ui.pm ? '<button class="btn wide" data-padd>Person hinzufügen</button>' : ''),
   bind: root => {
     root.querySelectorAll('[data-pm]').forEach(b =>
       b.addEventListener('click', () => {
         ui.pm = b.dataset.pm;
-        ui.planNeu = [];
         render();
       })
     );
@@ -294,20 +262,17 @@ P.plan = {
         go('planzelle', { k, datum });
       })
     );
-    const a = root.querySelector('[data-padd]');
-    if (a) a.addEventListener('click', () => go('planperson'));
+    root.querySelectorAll('[data-padd]').forEach(b => b.addEventListener('click', () => go('planperson', { datum: b.dataset.padd })));
   }
 };
 /* Eintrag im Personalplan: ganzer Tag oder Zeitfenster, Stand zuordnen, entfernen */
 OV.planzelle = {
   open: ({ k, datum }) => {
     const s = (D.schichten || []).find(x => schichtMarkt(x) === ui.pm && x.datum === datum && planKey(x) === k);
-    const neu = (ui.planNeu || []).find(p => p.key === k) || {};
     const z = marktTage(ui.pm).find(x => x.datum === datum) || { von: '10:00', bis: '20:00' };
     ui.pzf = s
       ? Object.assign({}, s, { von: s.von || z.von, bis: s.bis || z.bis })
       : { datum, ganz: true, von: z.von, bis: z.bis, stand_id: '', benutzer_id: k.startsWith('b:') ? k.slice(2) : '', name: k.slice(2), neu: true };
-    if (!s && neu.name) ui.pzf.name = neu.name;
   },
   titel: () => (ui.pzf.benutzer_id ? personName(ui.pzf.benutzer_id) || ui.pzf.name : ui.pzf.name) + ' · ' + tagText(ui.pzf.datum),
   body: () => {
@@ -374,40 +339,45 @@ OV.planzelle = {
     });
   }
 };
-/* Person hinzufügen: angemeldete Person oder Platzhalter, dann Tage in der Tabelle antippen */
+/* Person hinzufügen: Antippen trägt für den ganzen Tag ein und öffnet den Eintrag */
 OV.planperson = {
-  open: () => {
-    ui.ppm = 'b';
+  open: ({ datum }) => {
+    ui.ppd = datum;
   },
-  titel: () => 'Person hinzufügen',
+  titel: () => 'Hinzufügen · ' + tagText(ui.ppd),
   body: () => {
     const m = MAERKTE().find(x => x.markt_id === ui.pm) || {};
-    const da = new Set((D.schichten || []).filter(s => schichtMarkt(s) === ui.pm).map(s => s.benutzer_id));
-    const personen = (D.personen || []).filter(p => (!m.gruppe_id || !p.gruppe_id || p.gruppe_id === m.gruppe_id) && !da.has(p.benutzer_id));
-    return `<div class="seg" id="ppm"><button data-m="b" aria-pressed="${ui.ppm === 'b'}">Person</button><button data-m="p" aria-pressed="${ui.ppm === 'p'}">Platzhalter</button></div>
-      ${
-        ui.ppm === 'b'
-          ? `<div class="field"><select id="pp-b" aria-label="Person">${optionen(
-              personen.map(p => [p.benutzer_id, p.name]),
-              ''
-            )}</select></div>`
-          : '<div class="field"><input id="pp-p" placeholder="Name" aria-label="Name" autocapitalize="words"></div>'
-      }`;
+    const da = new Set((D.schichten || []).filter(s => schichtMarkt(s) === ui.pm && s.datum === ui.ppd).map(s => s.benutzer_id));
+    const personen = (D.personen || [])
+      .filter(p => (!m.gruppe_id || !p.gruppe_id || p.gruppe_id === m.gruppe_id) && !da.has(p.benutzer_id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="menu">
+      <div class="item pph"><span class="ic">${I.user}</span><input id="pp-p" placeholder="Platzhalter" aria-label="Platzhalter" autocapitalize="words" enterkeyhint="done"><button class="mini-btn" data-pp aria-label="Platzhalter eintragen">${I.plus}</button></div>
+      ${personen.map(p => `<button class="item" data-pb="${esc(p.benutzer_id)}"><span class="ic">${I.user}</span><span>${esc(p.name)}</span></button>`).join('')}</div>`;
   },
-  footer: () => '<button class="btn ghost" data-close>Abbrechen</button><button class="btn" style="flex:1" data-x="ok">Hinzufügen</button>',
   bind: root => {
-    root.querySelectorAll('#ppm [data-m]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.ppm = b.dataset.m;
-        render();
-      })
-    );
-    root.querySelector('[data-x="ok"]').addEventListener('click', () => {
-      const id = ui.ppm === 'b' ? val(root, '#pp-b') : '',
-        name = ui.ppm === 'b' ? personName(id) : val(root, '#pp-p').replace(/\s+/g, ' ');
-      if (!id && name.length < 2) return toast('Name fehlt');
-      ui.planNeu = (ui.planNeu || []).concat({ key: id ? 'b:' + id : 'p:' + name, benutzer_id: id, name });
-      closeOverlay();
+    const eintragen = (id, name) => {
+      aktion('schicht_speichern', {
+        schicht: {
+          schicht_id: uid().replace(/-/g, '').slice(0, 10),
+          markt_id: ui.pm,
+          datum: ui.ppd,
+          ganz: true,
+          benutzer_id: id,
+          platzhalter: id ? '' : name
+        }
+      });
+      go('planzelle', { k: id ? 'b:' + id : 'p:' + name, datum: ui.ppd });
+    };
+    root.querySelectorAll('[data-pb]').forEach(b => b.addEventListener('click', () => eintragen(b.dataset.pb, '')));
+    const platzhalter = () => {
+      const name = val(root, '#pp-p').replace(/\s+/g, ' ');
+      if (name.length < 2) return toast('Name fehlt');
+      eintragen('', name);
+    };
+    root.querySelector('[data-pp]').addEventListener('click', platzhalter);
+    root.querySelector('#pp-p').addEventListener('keydown', e => {
+      if (e.key === 'Enter') platzhalter();
     });
   }
 };

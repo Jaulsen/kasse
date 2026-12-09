@@ -23,7 +23,7 @@ const M = neu('Mara', 'Marktleitung'),
 const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM Test', datum_von: heute, datum_bis: heute } }).markt_id;
 const SID = A(M, {
   aktion: 'stand_speichern',
-  stand: { markt_id: MK, name: 'Café', standzeiten: [{ datum: heute, von: '08:00', bis: '10:00' }] }
+  stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
 A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
 // --- Kassieren ohne Einteilung: Bon mit Hinweis, Standleitung bestätigt ---
@@ -75,12 +75,34 @@ A(S, {
 });
 r = A(L, { aktion: 'schicht_loeschen', schicht_id: 'hx1' });
 ok(r.ok && !store['Schichten'].some(z => z[0] === 'hx1'), 'Eigene Schicht: direkt gelöscht');
-// --- Standzeiten nur an Markttagen ---
+// --- Zeiten am Markt, gelten für alle Stände ---
+const mz = () => store['Märkte'].find(z => z[0] === MK)[col('Märkte', 'marktzeiten')];
+const mk = { markt_id: MK, name: 'WM Test', datum_von: heute, datum_bis: heute };
+ok(
+  /^\d{4}-\d{2}-\d{2} 10:00-20:00$/.test(
+    A(M, { aktion: 'stammdaten' })
+      .maerkte.find(m => m.markt_id === MK)
+      .zeiten.map(z => z.datum + ' ' + z.von + '-' + z.bis)
+      .join('; ')
+  ),
+  'Ohne Zeiten: 10–20 Uhr'
+);
 r = A(M, {
-  aktion: 'stand_speichern',
-  stand: { stand_id: SID, markt_id: MK, name: 'Café', standzeiten: [{ datum: '2030-01-01', von: '08:00', bis: '10:00' }] }
+  aktion: 'markt_speichern',
+  markt: Object.assign({}, mk, {
+    zeiten: [
+      { datum: heute, von: '08:00', bis: '10:00' },
+      { datum: '2030-01-01', von: '08:00', bis: '10:00' }
+    ]
+  })
 });
-ok(!r.ok && /außerhalb des Markts/.test(r.fehler), 'Standzeit außerhalb des Markts abgelehnt');
+ok(r.ok && mz() === heute + ' 08:00-10:00', 'Marktzeiten gespeichert, Tage außerhalb fallen weg: ' + mz());
+r = A(M, { aktion: 'markt_speichern', markt: Object.assign({}, mk, { zeiten: [{ datum: heute, von: '10:00', bis: '08:00' }] }) });
+ok(!r.ok && /Zeiten/.test(r.fehler), 'Ende vor Beginn abgelehnt');
+r = A(M, { aktion: 'markt_speichern', markt: Object.assign({}, mk, { datum_bis: '2020-01-01' }) });
+ok(!r.ok && /Bis liegt vor Von/.test(r.fehler), 'Bis vor Von abgelehnt');
+r = A(M, { aktion: 'markt_speichern', markt: Object.assign({}, mk, { zeiten: [{ datum: heute, von: '08:00', bis: '10:00' }] }) });
+ok(!('standzeiten' in A(M, { aktion: 'stammdaten' }).staende[0]), 'Stände ohne eigene Zeiten');
 // --- Preisvorschlag durch Produktverantwortliche, übernehmen mit Bearbeiten ---
 const PID = A(M, {
   aktion: 'produkt_speichern',

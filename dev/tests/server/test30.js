@@ -69,12 +69,12 @@ ok(!A(H, { aktion: 'benutzer_liste' }).ok, 'Ohne Recht keine Personenliste');
 ok(!A(F, { aktion: 'benutzer_aendern', ziel_id: F.benutzer_id, rolle: 'Marktleitung' }).ok, 'Letzter Admin bleibt Admin');
 
 // --- Markt, Stände, Schichten für mehrere Stände ---
-const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM', datum_von: heute, datum_bis: heute } }).markt_id;
 const z = [{ datum: heute, von: '08:00', bis: '22:00' }];
-const S1 = A(M, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'Café', standzeiten: z } }).stand_id;
-const S2 = A(M, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'Punsch', standzeiten: z } }).stand_id;
-const MK2 = A(F, { aktion: 'markt_speichern', markt: { name: 'Basar', datum_von: heute, datum_bis: heute } }).markt_id;
-const S3 = A(F, { aktion: 'stand_speichern', stand: { markt_id: MK2, name: 'Basar', standzeiten: z } }).stand_id;
+const MK = A(M, { aktion: 'markt_speichern', markt: { name: 'WM', datum_von: heute, datum_bis: heute, zeiten: z } }).markt_id;
+const S1 = A(M, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'Café' } }).stand_id;
+const S2 = A(M, { aktion: 'stand_speichern', stand: { markt_id: MK, name: 'Punsch' } }).stand_id;
+const MK2 = A(F, { aktion: 'markt_speichern', markt: { name: 'Basar', datum_von: heute, datum_bis: heute, zeiten: z } }).markt_id;
+const S3 = A(F, { aktion: 'stand_speichern', stand: { markt_id: MK2, name: 'Basar' } }).stand_id;
 ok(!A(S, { aktion: 'markt_speichern', markt: { name: 'Neu' } }).ok, 'Ohne Recht keine Märkte anlegen');
 ok(A(M, { aktion: 'stammdaten' }, false).rechte.stand_aendern.includes(S1), 'Marktleitung richtet Stände ein');
 r = A(M, { aktion: 'schicht_speichern', schicht: { markt_id: MK, datum: heute, ganz: true, benutzer_id: L.benutzer_id } });

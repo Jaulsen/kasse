@@ -40,23 +40,33 @@ ok(!A(MA, { aktion: 'gruppe_waehlen', gruppe_id: G2 }).ok, 'Zuordnung ändern nu
 ok(!A(MA, { aktion: 'benutzer_aendern', ziel_id: SA.benutzer_id, gruppe_id: G2 }).ok, 'Marktleitung ändert keine Gruppe');
 
 // Märkte je Gruppe
-const MKA = A(MA, { aktion: 'markt_speichern', markt: { name: 'WM Adler', datum_von: heute, datum_bis: tag(1) } }).markt_id;
-const MKB = A(MB, { aktion: 'markt_speichern', markt: { name: 'WM Biber', datum_von: heute, datum_bis: heute } }).markt_id;
+const MKA = A(MA, {
+  aktion: 'markt_speichern',
+  markt: {
+    name: 'WM Adler',
+    datum_von: heute,
+    datum_bis: tag(1),
+    zeiten: [
+      { datum: heute, von: '08:00', bis: '22:00' },
+      { datum: tag(1), von: '10:00', bis: '18:00' }
+    ]
+  }
+}).markt_id;
+const MKB = A(MB, {
+  aktion: 'markt_speichern',
+  markt: { name: 'WM Biber', datum_von: heute, datum_bis: heute, zeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+}).markt_id;
 ok(store['Märkte'].find(z => z[0] === MKA)[col('Märkte', 'gruppe_id')] === G1, 'Markt bekommt Gruppe der Marktleitung');
 const SIDA = A(MA, {
   aktion: 'stand_speichern',
   stand: {
     markt_id: MKA,
-    name: 'Adler-Café',
-    standzeiten: [
-      { datum: heute, von: '08:00', bis: '22:00' },
-      { datum: tag(1), von: '10:00', bis: '18:00' }
-    ]
+    name: 'Adler-Café'
   }
 }).stand_id;
 const SIDB = A(MB, {
   aktion: 'stand_speichern',
-  stand: { markt_id: MKB, name: 'Biber-Hütte', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }] }
+  stand: { markt_id: MKB, name: 'Biber-Hütte' }
 }).stand_id;
 st = A(MA, { aktion: 'stammdaten' }, false);
 ok(st.maerkte.some(m => m.markt_id === MKA) && !st.maerkte.some(m => m.markt_id === MKB), 'Marktleitung sieht nur Märkte der eigenen Gruppe');
@@ -212,15 +222,12 @@ ok(!r.maerkte.some(m => m.markt_id === MKB), 'Struktur nur eigene Gruppe');
 // Archivieren
 r = A(SAneu, {
   aktion: 'stand_speichern',
-  stand: { stand_id: SIDA, name: 'Adler-Café', standzeiten: [{ datum: heute, von: '08:00', bis: '22:00' }], archiviert: true }
+  stand: { stand_id: SIDA, name: 'Adler-Café', archiviert: true }
 });
 ok(!r.ok, 'Standleitung archiviert nicht');
-r = A(MA, { aktion: 'stand_speichern', stand: { markt_id: MKA, name: 'Weg damit', standzeiten: [] } });
+r = A(MA, { aktion: 'stand_speichern', stand: { markt_id: MKA, name: 'Weg damit' } });
 const SW = r.stand_id;
-ok(
-  A(MA, { aktion: 'stand_speichern', stand: { stand_id: SW, name: 'Weg damit', standzeiten: [], archiviert: true } }).ok,
-  'Marktverantwortliche archiviert'
-);
+ok(A(MA, { aktion: 'stand_speichern', stand: { stand_id: SW, name: 'Weg damit', archiviert: true } }).ok, 'Marktverantwortliche archiviert');
 
 // Pfand
 ok(
