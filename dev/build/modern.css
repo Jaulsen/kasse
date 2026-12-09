@@ -130,3 +130,5 @@
   .ui-modern .pz.teil { color: #BFD8F7; }
   .ui-modern .pill.s, .ui-modern .gtag { color: #BFD8F7; }
   .ui-modern img { -webkit-user-drag: none; user-select: none; }
+.ui-modern .lzfuss { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+.ui-modern .lzfuss .hint { text-align: center; }

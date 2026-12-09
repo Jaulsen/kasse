@@ -570,7 +570,7 @@ P.hinweise = {
 /* ---------- Nachricht schreiben: Admins an alle, Verantwortliche an ihre Leute ---------- */
 P.rundschreiben = {
   form: true,
-  eltern: 'hinweise',
+  eltern: () => (modern() && ui.lzQ && ui.lzQ.seite === 'rundschreiben' ? lzZurueck('rundschreiben') : 'hinweise'),
   verwerfen: () => {
     ui.rs = null;
   },

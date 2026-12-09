@@ -2036,7 +2036,7 @@ function kasse() {
       root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
       bindFuss(root);
       const sv = root.querySelector('[data-endsvc]');
-      if (sv) sv.addEventListener('click', home);
+      if (sv) sv.addEventListener('click', () => (modern() ? lzServiceZu() : home()));
       const np = root.querySelector('[data-neuprod]');
       if (np) np.addEventListener('click', () => openProdukt(null, null));
       const nt = root.querySelector('[data-endnt]');

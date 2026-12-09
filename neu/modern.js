@@ -97,18 +97,31 @@ function lzKacheln(i) {
   return [];
 }
 const lzEbenen = () => [0, 1, 2, 3, 4].filter(i => i === 0 || i === 1 || i === 4 || lzKacheln(i).length);
+/* Seiten, die an mehreren Ebenen hängen (z. B. Meine Schichten): die Ebene, aus der man kam, gilt */
+function lzSeiteEbene(name) {
+  const q = ui.lzQ;
+  if (q && q.seite === name && q.e != null) return q.e;
+  return LZ_SEITE[name] != null ? LZ_SEITE[name] : ui.lzE || 0;
+}
 function lzEbene() {
   if (!ui.page) return ui.service === 'alle' ? 3 : ui.service === 'meine' ? 4 : 0;
   const i = LZ.indexOf(ui.page);
-  if (i > 0) return i;
-  return LZ_SEITE[ui.page] != null ? LZ_SEITE[ui.page] : ui.lzE || 0;
+  return i > 0 ? i : lzSeiteEbene(ui.page);
 }
 const lzUnterseite = () => !!(ui.page ? LZ.indexOf(ui.page) < 1 : ui.service);
 /* Zurück aus einer Unterseite ohne eigene Elternseite: zur Ebene */
 const lzZurueck = name => {
-  const i = LZ_SEITE[name] != null ? LZ_SEITE[name] : ui.lzE || 0;
+  const i = lzSeiteEbene(name);
   return i ? LZ[i] : 'kasse';
 };
+/* Produkte (Ansicht über der Kasse) schließen: zurück in die Ebene, aus der sie geöffnet wurden */
+function lzServiceZu() {
+  const i = ui.service === 'meine' ? 4 : ui.service === 'alle' ? 3 : 0;
+  ui.service = null;
+  ui.lzDir = 'l';
+  ui.lzAlt = i;
+  verlassen(() => (i ? go(LZ[i]) : home()));
+}
 function lzZu(i) {
   const alt = lzEbene();
   if (i === alt && !lzUnterseite()) return;
@@ -133,7 +146,12 @@ function lzAuswahl(i) {
     const l = lzStaende(lzMarkt()).map(s => ({ id: s.stand_id, n: s.name }));
     return { art: 'st', l, sel: S.stand_id };
   }
-  if (i === 2) return { art: 'mk', l: lzMaerkte().map(m => ({ id: m.markt_id, n: m.name })), sel: lzMarkt() };
+  if (i === 2)
+    return {
+      art: 'mk',
+      l: lzMaerkte().map(m => ({ id: m.markt_id, n: m.name })),
+      sel: lzMarkt()
+    };
   return null;
 }
 function lzTitel(i) {
@@ -167,6 +185,7 @@ function lzSzenen(neu, alt, dir, suf) {
 }
 function lzKopf() {
   const i = lzEbene();
+  if (ui.lzQ && ui.lzQ.seite !== ui.page) ui.lzQ = null;
   if (render.page !== ui.page) ui.lzKlein = false;
   app.classList.toggle('lzklein', !!ui.lzKlein && !lzUnterseite());
   ui.lzE = i;
@@ -202,7 +221,7 @@ function lzKachelHtml(i) {
     )
     .join('')}</div>`;
 }
-function lzKachelKlick(k) {
+function lzKachelKlick(k, e) {
   if (k === '~produkte') return produkteOeffnen('alle');
   if (k === '~meine') return produkteOeffnen('meine');
   if (k === '~logout') {
@@ -210,11 +229,21 @@ function lzKachelKlick(k) {
     if (S.queue.length && !confirmLogout()) return;
     return logout();
   }
+  ui.lzQ = { seite: k, e: e != null ? e : lzEbene() };
   go(k);
 }
 const lzKachelBind = root => root.querySelectorAll('[data-lzk]').forEach(b => b.addEventListener('click', () => lzKachelKlick(b.dataset.lzk)));
+const lzFuss = () => `<div class="lzfuss">${DEMO ? demoHtml() : ''}<p class="hint">Version ${APP_VERSION}</p></div>`;
 [1, 2, 3, 4].forEach(i => {
-  P[LZ[i]] = { titel: LZ_NAME[i], klasse: 'lzseite', body: () => lzKachelHtml(i), bind: lzKachelBind };
+  P[LZ[i]] = {
+    titel: LZ_NAME[i],
+    klasse: 'lzseite',
+    body: () => lzKachelHtml(i) + (i === 4 ? lzFuss() : ''),
+    bind: root => {
+      lzKachelBind(root);
+      if (i === 4 && DEMO) bindDemo(root);
+    }
+  };
 });
 
 /* Großes Menü: Stände bzw. Märkte als Karte, Ebene wechseln bleibt im Menü, Schließen übernimmt die Auswahl */
@@ -298,7 +327,10 @@ function lzGeste(el, fn, beimStart) {
   el.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'mouse') return;
     an(e.clientX, e.clientY, e.target);
-    window.addEventListener('pointerup', x => ende(x.clientX, x.clientY), { once: true, capture: true });
+    window.addEventListener('pointerup', x => ende(x.clientX, x.clientY), {
+      once: true,
+      capture: true
+    });
   });
 }
 const lzQuer = (dx, dy) => Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4;
@@ -336,7 +368,7 @@ function lzBind(root) {
   const zurueck = () => {
     const b = root.querySelector('.page [data-back]');
     if (b) b.click();
-    else if (ui.service) home();
+    else if (ui.service) lzServiceZu();
   };
   const kopf = root.querySelector('[data-lzkopf]');
   if (kopf)
@@ -410,7 +442,9 @@ function lzBind(root) {
       if (lzQuer(dx, dy)) return ebene(dx < 0 ? 1 : -1);
       if (st.unten && dy < -60 && -dy > Math.abs(dx) * 1.4) lzGrossZu();
     },
-    t => ({ unten: !liste.contains(t) || liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 2 })
+    t => ({
+      unten: !liste.contains(t) || liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 2
+    })
   );
   gr.querySelectorAll('[data-lzgs]').forEach(b => b.addEventListener('click', () => ebene(+b.dataset.lzgs)));
   gr.querySelectorAll('[data-lzge]').forEach(b =>
@@ -438,8 +472,9 @@ function lzBind(root) {
   );
   gr.querySelectorAll('[data-lzgk]').forEach(b =>
     b.addEventListener('click', () => {
+      const e = ui.lzGross.e;
       ui.lzGross = null;
-      lzKachelKlick(b.dataset.lzgk);
+      lzKachelKlick(b.dataset.lzgk, e);
     })
   );
   lzLeiste(gr.querySelector('[data-lzzu]'), false, lzGrossZu);

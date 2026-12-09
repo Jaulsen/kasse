@@ -90,6 +90,28 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   // Zurück auf klassisch
   await pg.evaluate(() => go('anzeige')); await W(); await pg.click('[data-ui=""]'); await W();
   ok(await pg.locator('.top').count() === 1 && await pg.evaluate(() => !app.classList.contains('ui-modern')), 'Zurück zu Klassisch');
+  // Herkunft bestimmt die Ebene: Meine Schichten aus Stand bleibt in Stand, aus Mein Bereich in Mein Bereich
+  await pg.evaluate(() => { S.ui = 'modern'; const s = STAENDE().find(x => leitet(x.stand_id)); if (s) lzStandSetzen(s.stand_id); go('lz_stand'); }); await W();
+  await pg.click('[data-lzk="schichten"]'); await W();
+  ok(await pg.evaluate(() => lzEbene() === 1), 'Schichten aus Stand: Ebene Stand');
+  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_stand'), 'Zurück aus Schichten -> Stand');
+  await pg.evaluate(() => go('lz_ich')); await W(); await pg.click('[data-lzk="schichten"]'); await W();
+  ok(await pg.evaluate(() => lzEbene() === 4), 'Schichten aus Mein Bereich: Ebene Mein Bereich');
+  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Zurück aus Schichten -> Mein Bereich');
+  // Nachricht schreiben: aus Verein zurück in den Verein, aus Nachrichten zurück in die Nachrichten
+  await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="rundschreiben"]'); await W();
+  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Nachricht schreiben (Verein): zurück in den Verein');
+  await pg.evaluate(() => go('hinweise')); await W(); await pg.click('[data-go="rundschreiben"]'); await W();
+  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Nachricht schreiben (Nachrichten): zurück in die Nachrichten');
+  // Produkte schließen führt in die Ebene zurück
+  await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="~produkte"]'); await W(500);
+  await pg.click('[data-endsvc]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein' && !ui.service), 'Produkte schließen: zurück in den Verein');
+  // Rollenwechsel (Übung/Vorschau) und Version sind in Mein Bereich erreichbar
+  await pg.evaluate(() => go('lz_ich')); await W();
+  ok(await pg.locator('.lzfuss [data-role]').count() >= 3, 'Rollenwechsel in Mein Bereich');
+  await pg.click('[data-role="Helfer"]'); await W(800);
+  ok(await pg.evaluate(() => lzEbenen().join()) === '0,1,4', 'Rollenwechsel wirkt auf die Ebenen');
+  await pg.click('[data-role="Admin"]'); await W(800);
   // Helfer: Stand-Ebene mit Schichten, kein Markt/Verein
   await start('Helfer');
   await pg.evaluate(() => { S.ui = 'modern'; render(); }); await W();
