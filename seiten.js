@@ -1425,6 +1425,7 @@ P.anzeige = {
         .map(([v, l]) => `<button data-sch="${v}" aria-pressed="${(S.schrift || 1) === v}">${l}</button>`)
         .join('')}</div></div>
       <div class="field"><label>Bewegung</label><div class="seg big"><button data-ruhig="0" aria-pressed="${!S.ruhig}">An</button><button data-ruhig="1" aria-pressed="${!!S.ruhig}">Aus</button></div></div>
+      ${modern() && !S.ruhig ? `<div class="field"><label>Effekte</label><div class="seg big">${LZ_FX.map(([k, t]) => `<button data-lzfx="${k}" aria-pressed="${!lzAus(k)}">${t}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label>Kacheln</label><div class="seg big">${[
         [1, 'Klein'],
         [2, 'Normal'],
@@ -1456,6 +1457,14 @@ P.anzeige = {
     root.querySelectorAll('[data-ui]').forEach(b =>
       b.addEventListener('click', () => {
         S.ui = b.dataset.ui || null;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-lzfx]').forEach(b =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.lzfx,
+          l = S.lzAus || [];
+        S.lzAus = l.includes(k) ? l.filter(x => x !== k) : l.concat(k);
         render();
       })
     );

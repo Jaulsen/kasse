@@ -36,14 +36,24 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await wisch('.grid', -160); ok(await pg.evaluate(() => !ui.page), 'Wischen auf der Arbeitsfläche wechselt nicht');
   await wisch('[data-lzkopf]', -160); await shot('03_stand');
   ok(await pg.evaluate(() => ui.page === 'lz_stand'), 'Wischen im Bild: Ebene Stand');
-  ok(await pg.locator('.lzchip').count() >= 1, 'Stände direkt im Bild');
-  await wisch('[data-lzkopf]', -160); await shot('04_markt');
+  ok(await pg.evaluate(() => document.querySelectorAll('.lzszene').length) > 1, 'Kamerafahrt: zwei Bilder während des Wechsels');
+  await W(1200); ok(await pg.evaluate(() => document.querySelectorAll('[data-lzkopf] .lzszene').length) === 1, 'Nach der Fahrt nur noch das Zielbild');
+  ok(await pg.evaluate(() => [...document.querySelectorAll('.lzbuehne img')].every(i => i.complete && i.naturalWidth > 1000)), 'Foto geladen');
+  await wisch('[data-lzkopf]', -160); await W(1200); await shot('04_markt');
   ok(await pg.evaluate(() => ui.page === 'lz_markt'), 'Ebene Markt');
+  ok(await pg.locator('.lzort[data-lzst]').count() >= 1, 'Stände als Leuchtpunkte im Markt-Bild');
+  const st2 = await pg.locator('.lzort[data-lzst]').last().getAttribute('data-lzst');
+  await pg.locator('.lzort[data-lzst]').last().click({ force: true }); await W(1300);
+  ok(await pg.evaluate(z => ui.page === 'lz_stand' && S.stand_id === z, st2), 'Leuchtpunkt: Stand wählen und hineinzoomen');
+  await pg.evaluate(() => lzZu(2)); await W(1300);
   const mk = await pg.locator('.lzkachel .t').allTextContents(); ok(mk.includes('Personalplan') && mk.includes('Auswertung'), 'Markt: ' + mk.join(', '));
-  await wisch('[data-lzkopf]', -160); await shot('05_verein');
+  await wisch('[data-lzkopf]', -160); await W(1200); await shot('05_verein');
+  ok(await pg.locator('.lzort[data-lzmk]').count() >= 1, 'Märkte als Leuchtpunkte im Verein-Bild');
   const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte'), 'Verein: ' + ve.join(', '));
-  await wisch('[data-lzkopf]', -160); await shot('06_ich');
+  await wisch('[data-lzkopf]', -160); await W(900); await shot('06_ich');
   ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
+  ok(await pg.locator('.lzhudpanel').count() === 1 && await pg.locator('.lztag').count() >= 1 && await pg.locator('.lzhudsvg polygon').count() >= 1, 'HUD mit Zonen und Werten');
+  ok((await pg.locator('.lzhudpanel').textContent()).includes('Umsatz'), 'HUD: Umsatz für Admin');
   await wisch('[data-lzkopf]', 160); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurückwischen');
   // Unterseite: schmale Bildleiste, Zurück zur Ebene
   await pg.click('[data-lzk="einstellungen"]'); await W(); await shot('07_einstellungen');
@@ -110,17 +120,32 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.evaluate(() => go('lz_ich')); await W();
   ok(await pg.locator('.lzfuss [data-role]').count() >= 3, 'Rollenwechsel in Mein Bereich');
   await pg.click('[data-role="Helfer"]'); await W(800);
-  ok(await pg.evaluate(() => lzEbenen().join()) === '0,1,4', 'Rollenwechsel wirkt auf die Ebenen');
+  ok(await pg.evaluate(() => !lzEbenen().includes(3) || lzMaerkte().length > 1), 'Rollenwechsel wirkt auf die Ebenen');
   await pg.click('[data-role="Admin"]'); await W(800);
   // Helfer: Stand-Ebene mit Schichten, kein Markt/Verein
   await start('Helfer');
   await pg.evaluate(() => { S.ui = 'modern'; render(); }); await W();
   if (await pg.locator('[data-stand]').count()) { await pg.locator('[data-stand]').first().click(); await W(); }
-  ok(await pg.evaluate(() => lzEbenen().join()) === '0,1,4', 'Helfer: Kasse, Stand, Mein Bereich');
-  await wisch('[data-lzkopf]', -160); await shot('12_helfer_stand');
+  ok(await pg.evaluate(() => lzEbenen().join() === (lzStaende(lzMarkt()).length > 1 ? '0,1,2' : '0,1') + (lzMaerkte().length > 1 ? ',3' : '') + ',4'), 'Helfer: Markt/Verein nur zur Auswahl');
+  await wisch('[data-lzkopf]', -160); await W(1200); await shot('12_helfer_stand');
   ok(await pg.locator('[data-lzk="schichten"]').count() === 1, 'Helfer: Schichten auf der Ebene Stand');
+  if (await pg.evaluate(() => lzEbenen().includes(2))) {
+    await wisch('[data-lzkopf]', -160); await W(1200); await shot('12b_helfer_markt');
+    ok(await pg.locator('.lzkachel[data-lzst]').count() > 1 && await pg.locator('[data-lzk="plan"]').count() === 0, 'Helfer: Markt zeigt nur die Stände zur Wahl');
+    ok(await pg.locator('.lzhud').count() === 0, 'Helfer: Markt ohne HUD');
+  }
+  await pg.evaluate(() => go('lz_ich')); await W(900);
+  ok(!(await pg.locator('.lzhudpanel').textContent()).includes('Umsatz'), 'HUD: kein Umsatz ohne Recht');
+  // Effekte einzeln abschalten
+  await pg.evaluate(() => go('anzeige')); await W();
+  ok(await pg.locator('[data-lzfx]').count() === 4, 'Effekte einzeln schaltbar');
+  await pg.click('[data-lzfx="schnee"]'); await W();
+  ok(await pg.evaluate(() => !app.classList.contains('lzfx-schnee') && app.classList.contains('lzfx-funkeln')), 'Schnee aus, Funkeln bleibt');
+  await pg.click('[data-lzfx="schnee"]'); await W();
   await pg.evaluate(() => { S.ui = 'modern'; S.ruhig = true; render(); }); await W();
-  ok(await pg.evaluate(() => getComputedStyle(document.querySelector('.lz-tw') || document.body).animationName) === 'none', 'Bewegung aus: keine Effekte');
+  ok(await pg.evaluate(() => !/lzfx-/.test(app.className) && getComputedStyle(document.querySelector('.lzfunken i')).display === 'none'), 'Bewegung aus: keine Effekte');
+  await pg.evaluate(() => lzZu(1)); await W(100);
+  ok(await pg.evaluate(() => document.querySelectorAll('[data-lzkopf] .lzszene').length) === 1, 'Bewegung aus: Wechsel ohne Fahrt');
   await pg.setViewportSize({ width: 1200, height: 800 }); await W(); await shot('13_breit');
   ok(await pg.evaluate(() => !app.classList.contains('dock') && app.getBoundingClientRect().width <= 560), 'Breit: zentriert, ohne Seitenleiste');
   ok(!errs.length, 'Keine Fehler: ' + errs.join(' | '));

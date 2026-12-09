@@ -3,7 +3,6 @@
 const modern = () => S.ui === 'modern';
 const LZ = ['', 'lz_stand', 'lz_markt', 'lz_verein', 'lz_ich'];
 const LZ_NAME = ['Kasse', 'Stand', 'Markt', 'Verein', 'Mein Bereich'];
-const LZ_SZENE = ['kasse', 'stand', 'markt', 'verein', 'ich'];
 /* Unterseiten: zu welcher Ebene sie gehören (Kopf und Zurück) */
 const LZ_SEITE = {
   staende: 0,
@@ -34,17 +33,59 @@ const LZ_SEITE = {
   feedback: 4,
   profil: 4
 };
-const LZ_BILD = {
-  kasse: `<svg viewBox="0 0 390 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="hK$" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#091330"></stop><stop offset="1" stop-color="#223A66"></stop></linearGradient><linearGradient id="fK$" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient><filter id="bK$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter></defs><rect width="390" height="250" fill="url(#hK$)"></rect><circle cx="250" cy="34" r="12" fill="#F4EBD0" opacity=".8"></circle><path d="M0 160V128h22v-14l14-12 14 12v14h30v-26l10-30 10 30v26h40v14h200v-10h24v-18h16v18h20v28z" fill="#14244A"></path><path d="M88 128L195 66 302 128z" fill="#5A3420"></path><path d="M88 128L195 66 302 128 292 133 195 77 98 133z" fill="#EEF3FA"></path><rect x="104" y="128" width="182" height="110" fill="#7A4A2A"></rect><path d="M104 152h182M104 176h182M104 222h182" stroke="#5E3820" stroke-width="2"></path><rect x="124" y="146" width="142" height="56" rx="4" fill="#FFB347" filter="url(#bK$)"></rect><rect x="128" y="150" width="134" height="48" rx="3" fill="#FFD08A"></rect><path d="M120 146h150l-8 13H128z" fill="#2F8F3A"></path><rect x="116" y="198" width="158" height="10" fill="#4A2A18"></rect><rect x="0" y="234" width="390" height="16" fill="#DDE6F2" opacity=".85"></rect><path d="M0 40Q195 150 390 40" stroke="#2B2B2B" stroke-width="1.5" fill="none"></path><g fill="#FFC46B" filter="url(#bK$)"><circle class="lz-tw" cx="19.5" cy="50.5" r="7"></circle><circle class="lz-tw2" cx="58.5" cy="68.1" r="7"></circle><circle class="lz-tw" cx="97.5" cy="81.3" r="7"></circle><circle class="lz-tw2" cx="136.5" cy="90.1" r="7"></circle><circle class="lz-tw" cx="175.5" cy="94.5" r="7"></circle><circle class="lz-tw2" cx="214.5" cy="94.5" r="7"></circle><circle class="lz-tw" cx="253.5" cy="90.1" r="7"></circle><circle class="lz-tw2" cx="292.5" cy="81.3" r="7"></circle><circle class="lz-tw" cx="331.5" cy="68.1" r="7"></circle><circle class="lz-tw2" cx="370.5" cy="50.5" r="7"></circle></g><g fill="#FFEFC4"><circle cx="19.5" cy="50.5" r="2.6"></circle><circle cx="58.5" cy="68.1" r="2.6"></circle><circle cx="97.5" cy="81.3" r="2.6"></circle><circle cx="136.5" cy="90.1" r="2.6"></circle><circle cx="175.5" cy="94.5" r="2.6"></circle><circle cx="214.5" cy="94.5" r="2.6"></circle><circle cx="253.5" cy="90.1" r="2.6"></circle><circle cx="292.5" cy="81.3" r="2.6"></circle><circle cx="331.5" cy="68.1" r="2.6"></circle><circle cx="370.5" cy="50.5" r="2.6"></circle></g><g fill="#FFFFFF" opacity=".7"><circle class="lz-sn" cx="40" cy="10" r="1.6"></circle><circle class="lz-sn" cx="120" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="210" cy="0" r="1.8" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="300" cy="30" r="1.3" style="animation-delay:-2s"></circle><circle class="lz-sn" cx="360" cy="5" r="1.6" style="animation-delay:-5s"></circle><circle class="lz-sn" cx="80" cy="20" r="1" style="animation-delay:-7s"></circle></g><rect width="390" height="250" fill="url(#fK$)"></rect></svg>`,
-  stand: `<svg viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><filter id="bS$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter><linearGradient id="fS$" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient></defs><rect width="390" height="220" fill="#13264D"></rect><path d="M0 0h390v120H0z" fill="#0A1432"></path><path d="M14 150L70 118 126 150z" fill="#4E2E1C"></path><rect x="24" y="150" width="92" height="60" fill="#6E4226"></rect><path d="M134 146L195 104 256 146z" fill="#5A3420"></path><rect x="144" y="146" width="102" height="64" fill="#7A4A2A"></rect><path d="M264 150L320 118 376 150z" fill="#4E2E1C"></path><rect x="274" y="150" width="92" height="60" fill="#6E4226"></rect><g stroke="#EEF3FA" stroke-width="4" fill="none" stroke-linejoin="round"><path d="M14 150L70 118 126 150"></path><path d="M134 146L195 104 256 146"></path><path d="M264 150L320 118 376 150"></path></g><g fill="#FFB347" filter="url(#bS$)"><rect x="154" y="156" width="82" height="32"></rect></g><g fill="#FFD08A"><rect x="38" y="164" width="64" height="22" opacity=".7"></rect><rect x="158" y="160" width="74" height="24"></rect><rect x="288" y="164" width="64" height="22" opacity=".7"></rect></g><path d="M0 50Q195 110 390 50" stroke="#2B2B2B" stroke-width="1.5" fill="none"></path><g fill="#FFC46B" filter="url(#bS$)"><circle class="lz-tw2" cx="19.5" cy="55.7" r="6"></circle><circle class="lz-tw" cx="58.5" cy="65.3" r="6"></circle><circle class="lz-tw2" cx="97.5" cy="72.5" r="6"></circle><circle class="lz-tw" cx="136.5" cy="77.3" r="6"></circle><circle class="lz-tw2" cx="175.5" cy="79.7" r="6"></circle><circle class="lz-tw" cx="214.5" cy="79.7" r="6"></circle><circle class="lz-tw2" cx="253.5" cy="77.3" r="6"></circle><circle class="lz-tw" cx="292.5" cy="72.5" r="6"></circle><circle class="lz-tw2" cx="331.5" cy="65.3" r="6"></circle><circle class="lz-tw" cx="370.5" cy="55.7" r="6"></circle></g><g fill="#FFFFFF" opacity=".65"><circle class="lz-sn" cx="40" cy="10" r="1.5"></circle><circle class="lz-sn" cx="140" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="240" cy="0" r="1.7" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="330" cy="30" r="1.3" style="animation-delay:-2s"></circle></g><rect width="390" height="220" fill="url(#fS$)"></rect></svg>`,
-  markt: `<svg viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><filter id="bM$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter><linearGradient id="fM$" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient></defs><rect width="390" height="220" fill="#0A1432"></rect><path d="M40 40L350 34 372 210 18 214z" fill="#1A2E55"></path><path d="M195 36V214M30 124H362" stroke="#C9D6EA" stroke-opacity=".18" stroke-width="8"></path><g><rect x="60" y="60" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M60 72h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="64" y="84" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw2"></rect></g><g><rect x="130" y="56" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M130 68h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="134" y="80" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw"></rect></g><g><rect x="232" y="56" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M232 68h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="236" y="80" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw2"></rect></g><g><rect x="300" y="60" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M300 72h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="304" y="84" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw"></rect></g><g><rect x="56" y="150" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M56 162h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="60" y="174" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw2"></rect></g><g><rect x="128" y="154" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M128 166h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="132" y="178" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw"></rect></g><g><rect x="236" y="154" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M236 166h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="240" y="178" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw2"></rect></g><g><rect x="304" y="150" width="40" height="24" rx="2" fill="#E6EDF7"></rect><path d="M304 162h40" stroke="#B9C6D9" stroke-width="2"></path><rect x="308" y="174" width="32" height="5" fill="#FFB347" filter="url(#bM$)" class="lz-tw"></rect></g><path d="M40 40L350 34 372 210 18 214z" stroke="#FFC46B" stroke-opacity=".5" stroke-width="2" stroke-dasharray="2 8" fill="none"></path><g fill="#FFFFFF" opacity=".65"><circle class="lz-sn" cx="40" cy="10" r="1.5"></circle><circle class="lz-sn" cx="140" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="240" cy="0" r="1.7" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="330" cy="30" r="1.3" style="animation-delay:-2s"></circle></g><rect width="390" height="220" fill="url(#fM$)"></rect></svg>`,
-  verein: `<svg viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><filter id="bA$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter><linearGradient id="fA$" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient></defs><rect width="390" height="220" fill="#0A1432"></rect><path d="M0 110Q90 70 190 100T390 90V220H0z" fill="#13264D"></path><path d="M0 160Q120 120 230 150T390 140V220H0z" fill="#183059"></path><path d="M-10 140Q90 110 170 150T400 150" stroke="#2B4A80" stroke-width="5" fill="none"></path><g fill="#0E1D3C"><path d="M300 110l7-14 7 14zM314 116l6-12 6 12zM60 150l7-14 7 14z"></path></g><g fill="#FFC46B" filter="url(#bA$)"><circle class="lz-tw" cx="95" cy="100" r="11"></circle><circle class="lz-tw2" cx="250" cy="120" r="9"></circle><circle class="lz-tw" cx="170" cy="168" r="9"></circle><circle class="lz-tw2" cx="330" cy="160" r="7"></circle></g><g fill="#FFEFC4"><circle cx="95" cy="100" r="3"></circle><circle cx="250" cy="120" r="3"></circle><circle cx="170" cy="168" r="3"></circle><circle cx="330" cy="160" r="2.5"></circle></g><g fill="#FFFFFF" opacity=".65"><circle class="lz-sn" cx="40" cy="10" r="1.5"></circle><circle class="lz-sn" cx="140" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="240" cy="0" r="1.7" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="330" cy="30" r="1.3" style="animation-delay:-2s"></circle></g><rect width="390" height="220" fill="url(#fA$)"></rect></svg>`,
-  ich: `<svg viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><filter id="bI$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter><linearGradient id="fI$" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient></defs><rect width="390" height="220" fill="#10203F"></rect><g filter="url(#bI$)" opacity=".8"><circle class="lz-tw" cx="50" cy="60" r="16" fill="#FFC46B"></circle><circle class="lz-tw2" cx="130" cy="30" r="10" fill="#5B9BE6"></circle><circle class="lz-tw2" cx="200" cy="80" r="12" fill="#5FD16E"></circle><circle class="lz-tw" cx="360" cy="50" r="14" fill="#F28C4B"></circle></g><path d="M300 0v40" stroke="#3A3A3A" stroke-width="2"></path><circle class="lz-tw" cx="300" cy="80" r="34" fill="#FFB347" filter="url(#bI$)" opacity=".7"></circle><path d="M282 40h36l-4 8h-28z" fill="#2A1C10"></path><rect x="284" y="48" width="32" height="54" rx="6" fill="#FFD08A" stroke="#2A1C10" stroke-width="4"></rect><path d="M300 48v54M284 75h32" stroke="#2A1C10" stroke-width="2"></path><path d="M280 102h40l-4 8h-32z" fill="#2A1C10"></path><rect y="170" width="390" height="50" fill="#5A3420"></rect><g fill="#FFFFFF" opacity=".65"><circle class="lz-sn" cx="40" cy="10" r="1.5"></circle><circle class="lz-sn" cx="140" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="240" cy="0" r="1.7" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="330" cy="30" r="1.3" style="animation-delay:-2s"></circle></g><rect width="390" height="220" fill="url(#fI$)"></rect></svg>`,
-  platz: `<svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="hP$" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060D22"></stop><stop offset=".3" stop-color="#14274D"></stop><stop offset="1" stop-color="#0A142C"></stop></linearGradient><filter id="bP$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter></defs><rect width="390" height="844" fill="url(#hP$)"></rect><path d="M70 176L320 176 388 700 2 700z" fill="#162B52"></path><path d="M195 176V700M40 420H350M110 300Q195 330 280 300M60 560Q195 600 330 560" stroke="#C9D6EA" stroke-opacity=".14" stroke-width="10" fill="none"></path><path d="M70 176L2 700M320 176L388 700" stroke="#2B2B2B" stroke-width="1.5"></path><g fill="#FFC46B" filter="url(#bP$)"><circle class="lz-tw" cx="61" cy="245" r="6"></circle><circle class="lz-tw2" cx="50" cy="330" r="6"></circle><circle class="lz-tw" cx="39" cy="415" r="6"></circle><circle class="lz-tw2" cx="28" cy="500" r="6"></circle><circle class="lz-tw" cx="17" cy="585" r="6"></circle><circle class="lz-tw2" cx="7" cy="665" r="6"></circle><circle class="lz-tw2" cx="329" cy="245" r="6"></circle><circle class="lz-tw" cx="340" cy="330" r="6"></circle><circle class="lz-tw2" cx="351" cy="415" r="6"></circle><circle class="lz-tw" cx="362" cy="500" r="6"></circle><circle class="lz-tw2" cx="373" cy="585" r="6"></circle><circle class="lz-tw" cx="383" cy="665" r="6"></circle></g><g fill="#FFFFFF" opacity=".55"><circle class="lz-sn" cx="40" cy="20" r="1.5"></circle><circle class="lz-sn" cx="150" cy="120" r="1.2" style="animation-delay:-5s"></circle><circle class="lz-sn" cx="260" cy="40" r="1.7" style="animation-delay:-9s"></circle><circle class="lz-sn" cx="350" cy="200" r="1.3" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="95" cy="80" r="1.1" style="animation-delay:-12s"></circle></g></svg>`,
-  karte: `<svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="hC$" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060D22"></stop><stop offset=".3" stop-color="#14274D"></stop><stop offset="1" stop-color="#0A142C"></stop></linearGradient><filter id="bC$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter></defs><rect width="390" height="844" fill="url(#hC$)"></rect><path d="M0 300Q80 250 160 290T330 270T390 280V844H0z" fill="#12244A"></path><path d="M0 430Q100 380 200 420T390 400V844H0z" fill="#162C56"></path><path d="M0 600Q120 550 230 590T390 570V844H0z" fill="#132750"></path><path d="M-10 520Q90 480 170 530T300 500T400 540" stroke="#2B4A80" stroke-width="6" fill="none"></path><g fill="#0E1D3C"><path d="M300 330l8-16 8 16zM316 336l7-14 7 14zM60 470l8-16 8 16zM76 476l7-14 7 14zM330 640l8-16 8 16zM120 690l8-16 8 16z"></path></g><g fill="#FFC46B" filter="url(#bC$)"><circle class="lz-tw" cx="60" cy="258" r="12"></circle><circle class="lz-tw2" cx="300" cy="318" r="10"></circle><circle class="lz-tw" cx="70" cy="428" r="10"></circle></g><circle cx="250" cy="490" r="8" fill="#7F8BA3" opacity=".5"></circle><g fill="#FFFFFF" opacity=".55"><circle class="lz-sn" cx="40" cy="20" r="1.5"></circle><circle class="lz-sn" cx="150" cy="120" r="1.2" style="animation-delay:-5s"></circle><circle class="lz-sn" cx="260" cy="40" r="1.7" style="animation-delay:-9s"></circle><circle class="lz-sn" cx="350" cy="200" r="1.3" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="95" cy="80" r="1.1" style="animation-delay:-12s"></circle></g></svg>`,
-  ichgross: `<svg viewBox="0 0 390 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><filter id="bI2$" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4"></feGaussianBlur></filter><linearGradient id="fI2$" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0C1628" stop-opacity="0"></stop><stop offset="1" stop-color="#0C1628"></stop></linearGradient></defs><rect width="390" height="220" fill="#10203F"></rect><g filter="url(#bI2$)" opacity=".8"><circle class="lz-tw" cx="50" cy="60" r="16" fill="#FFC46B"></circle><circle class="lz-tw2" cx="130" cy="30" r="10" fill="#5B9BE6"></circle><circle class="lz-tw2" cx="200" cy="80" r="12" fill="#5FD16E"></circle><circle class="lz-tw" cx="360" cy="50" r="14" fill="#F28C4B"></circle></g><path d="M300 0v40" stroke="#3A3A3A" stroke-width="2"></path><circle class="lz-tw" cx="300" cy="80" r="34" fill="#FFB347" filter="url(#bI2$)" opacity=".7"></circle><path d="M282 40h36l-4 8h-28z" fill="#2A1C10"></path><rect x="284" y="48" width="32" height="54" rx="6" fill="#FFD08A" stroke="#2A1C10" stroke-width="4"></rect><path d="M300 48v54M284 75h32" stroke="#2A1C10" stroke-width="2"></path><path d="M280 102h40l-4 8h-32z" fill="#2A1C10"></path><rect y="170" width="390" height="50" fill="#5A3420"></rect><g fill="#FFFFFF" opacity=".65"><circle class="lz-sn" cx="40" cy="10" r="1.5"></circle><circle class="lz-sn" cx="140" cy="40" r="1.2" style="animation-delay:-3s"></circle><circle class="lz-sn" cx="240" cy="0" r="1.7" style="animation-delay:-6s"></circle><circle class="lz-sn" cx="330" cy="30" r="1.3" style="animation-delay:-2s"></circle></g><rect width="390" height="220" fill="url(#fI2$)"></rect></svg>`
+
+/* Fotos: je Ebene ein Bild, Mein Bereich = Verein-Bild mit HUD. Koordinaten als Anteil von Breite/Höhe. */
+const LZ_FOTO = ['kasse', 'stand', 'markt', 'verein', 'verein'];
+const LZ_FOKUS = { kasse: [0.345, 0.47], stand: [0.5, 0.45], markt: [0.55, 0.62], verein: [0.5, 0.35] };
+/* Leuchtpunkte im Bild der Ebene darüber: Hütten am Dorfplatz (Stände), Dörfer (Märkte); 'u' = Name unter dem Licht */
+const LZ_ORTE = {
+  markt: [
+    [0.515, 0.7],
+    [0.19, 0.56],
+    [0.86, 0.64]
+  ],
+  verein: [
+    [0.765, 0.565],
+    [0.225, 0.265, 'u']
+  ]
 };
-const lzBild = (n, suf) => LZ_BILD[n].split('$').join(suf);
+/* Lichter im Foto (Größe in % der Bildbreite, Punkte x,y in %) */
+const LZ_FUNKEN = {
+  kasse: [3.6, '77.1,20.7 63.4,20.4 61.5,39.4 25.4,5.8 78.5,39.8 70.9,66.6 59.2,49.1 83.8,48.2 87.5,40.5 36.7,16.4 71.5,43.9 73.9,52.3'],
+  stand: [
+    3.4,
+    '54.8,36.5 23.6,39.3 94.9,53.6 84.6,24.2 91.4,29.3 71.8,13.1 24.2,23.2 32.4,18.3 48.1,7.4 75,37.2 78.3,18.7 40,12.9 16.1,28 65.1,7.6 55,2.6 19.5,69.7 94.9,42.8 10.8,39.8'
+  ],
+  markt: [
+    1.3,
+    '30.6,12.1 57.3,68.3 53.1,45.9 79.7,82.1 50.9,50.9 55.5,52.1 27.5,50.6 41.4,92.6 88.5,76.2 42.2,17.1 53.1,41.5 90,75 47.7,62.3 84.8,79.9 11.4,15.8 53.1,61.8 58.5,60.9 54.8,39.9 43.1,91.7 50.7,41.9 55.3,69.9 51.5,36.4 53,56.9 55.4,43.8'
+  ],
+  verein: [
+    1.1,
+    '47.6,49.5 47.6,37.2 86.8,63.7 98.1,49.9 65.2,62.1 62.7,60.2 86.1,69.4 68.1,57.1 70.4,62.2 66.2,54.5 64.4,60 74.8,65.6 76.8,50.1 60.6,57 83.5,54.8 10.1,26.2 92.8,52.3 57.1,49.3 86.3,55.8 10.3,21.3 73.4,60.4 71.2,59.5 37.4,29.4 39,34.6'
+  ]
+};
+/* HUD: Zonen der beiden Dörfer (Polygone in %) und Platz der Beschriftung */
+const LZ_ZONEN = [
+  { p: '52,56 57,43 95,41 99.5,56 95,73 57,74', t: 'right:2%;top:20%' },
+  { p: '5,25 11,14 41,13 45,25 41,35 11,36', t: 'left:9%;top:37%' }
+];
+const LZ_FX = [
+  ['schnee', 'Schnee'],
+  ['funkeln', 'Funkeln'],
+  ['drift', 'Drift'],
+  ['hud', 'HUD']
+];
+const lzFotoUrl = f => 'szenen/' + f + '.webp';
+const lzAus = k => (S.lzAus || []).includes(k);
+const lzFxKlassen = () =>
+  S.ruhig
+    ? ''
+    : LZ_FX.filter(([k]) => !lzAus(k))
+        .map(([k]) => ' lzfx-' + k)
+        .join('');
+const lzBewegt = () => !S.ruhig && !!Element.prototype.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const lzMaerkte = () => MAERKTE().filter(m => !m.archiviert && STAENDE().some(s => s.markt_id === m.markt_id));
 function lzMarkt() {
   const l = lzMaerkte();
@@ -68,6 +109,7 @@ function lzStandSetzen(sid) {
   const st = stand(sid);
   if (st) lzMarktSetzen(st.markt_id);
 }
+const lzStandFrei = sid => eingeteilt(sid) || leitet(sid) || darfStand(sid);
 
 /* Kacheln je Ebene, aus derselben Gliederung wie das klassische Menü */
 function lzKacheln(i) {
@@ -96,7 +138,11 @@ function lzKacheln(i) {
   }
   return [];
 }
-const lzEbenen = () => [0, 1, 2, 3, 4].filter(i => i === 0 || i === 1 || i === 4 || lzKacheln(i).length);
+/* Markt und Verein erscheinen auch ohne Kacheln, sobald es mehr als einen Stand bzw. Markt zur Wahl gibt */
+const lzEbenen = () =>
+  [0, 1, 2, 3, 4].filter(
+    i => i === 0 || i === 1 || i === 4 || lzKacheln(i).length || (i === 2 && lzStaende(lzMarkt()).length > 1) || (i === 3 && lzMaerkte().length > 1)
+  );
 /* Seiten, die an mehreren Ebenen hängen (z. B. Meine Schichten): die Ebene, aus der man kam, gilt */
 function lzSeiteEbene(name) {
   const q = ui.lzQ;
@@ -114,19 +160,24 @@ const lzZurueck = name => {
   const i = lzSeiteEbene(name);
   return i ? LZ[i] : 'kasse';
 };
+/* Vor einem Ebenenwechsel: alte Ebene und Kopfhöhe merken (für die Kamerafahrt) */
+function lzVon(alt) {
+  const k = app.querySelector('[data-lzkopf]');
+  ui.lzAlt = alt;
+  ui.lzH = k ? k.offsetHeight : null;
+}
 /* Produkte (Ansicht über der Kasse) schließen: zurück in die Ebene, aus der sie geöffnet wurden */
 function lzServiceZu() {
   const i = ui.service === 'meine' ? 4 : ui.service === 'alle' ? 3 : 0;
   ui.service = null;
   ui.lzDir = 'l';
-  ui.lzAlt = i;
   verlassen(() => (i ? go(LZ[i]) : home()));
 }
 function lzZu(i) {
   const alt = lzEbene();
   if (i === alt && !lzUnterseite()) return;
   ui.lzDir = i < alt ? 'l' : 'r';
-  ui.lzAlt = alt;
+  if (!lzUnterseite()) lzVon(alt);
   verlassen(() => (i ? go(LZ[i]) : home()));
 }
 function lzSchritt(d) {
@@ -134,25 +185,43 @@ function lzSchritt(d) {
     k = l.indexOf(lzEbene());
   if (l[k + d] != null) lzZu(l[k + d]);
 }
+/* Markt im Bild gewählt: hinein in den Markt, ohne Markt-Ebene gleich in den einzigen Stand */
+function lzMarktWahl(mid) {
+  lzMarktSetzen(mid);
+  const st = lzStaende(mid),
+    mit = lzEbenen().includes(2);
+  if (!mit && st.length === 1) lzStandSetzen(st[0].stand_id);
+  lzZu(mit ? 2 : 1);
+}
 
-/* Bis zu drei Stände bzw. Märkte direkt im Bild, der Rest im großen Menü */
-function lzDrei(liste, sel) {
-  const l = liste.slice(0, 3);
-  if (sel && !l.some(x => x.id === sel)) l[2] = liste.find(x => x.id === sel) || l[2];
-  return l;
+/* Auswahl im Bild: Stände auf der Markt-Ebene, Märkte auf der Verein-Ebene */
+function lzDrei(liste, sel, n = 3) {
+  const l = liste.slice(0, n);
+  if (sel && !l.some(x => x.id === sel)) l[n - 1] = liste.find(x => x.id === sel) || l[n - 1];
+  return l.filter(Boolean);
 }
 function lzAuswahl(i) {
-  if (i === 1) {
-    const l = lzStaende(lzMarkt()).map(s => ({ id: s.stand_id, n: s.name }));
-    return { art: 'st', l, sel: S.stand_id };
-  }
   if (i === 2)
     return {
-      art: 'mk',
-      l: lzMaerkte().map(m => ({ id: m.markt_id, n: m.name })),
-      sel: lzMarkt()
+      art: 'st',
+      l: lzStaende(lzMarkt()).map(s => ({ id: s.stand_id, n: s.name, matt: !lzStandFrei(s.stand_id) })),
+      sel: S.stand_id
     };
+  if (i === 3) return { art: 'mk', l: lzMaerkte().map(m => ({ id: m.markt_id, n: m.name })), sel: lzMarkt() };
   return null;
+}
+/* Position des gewählten Stands bzw. Markts im Foto (markt bzw. verein) */
+function lzOrt(f) {
+  const a = lzAuswahl(f === 'markt' ? 2 : 3),
+    o = LZ_ORTE[f];
+  const k = lzDrei(a.l, a.sel, o.length).findIndex(x => x.id === a.sel);
+  return k >= 0 ? o[k] : f === 'markt' ? [0.55, 0.65] : [0.5, 0.5];
+}
+/* Kamerafahrt: Punkt im Foto darüber (a) entspricht Punkt b im Foto der Ebene, s = Vergrößerung */
+function lzAnker(c) {
+  if (c === 'kasse') return { a: [0.255, 0.515], b: [0.345, 0.47], s: 2.4 };
+  if (c === 'stand') return { a: lzOrt('markt'), b: [0.5, 0.6], s: 5 };
+  return { a: lzOrt('verein'), b: [0.55, 0.62], s: 5 };
 }
 function lzTitel(i) {
   const st = stand(),
@@ -160,8 +229,7 @@ function lzTitel(i) {
   if (i === 0) return st ? [st.name, (marktVon(st) || {}).name || ''] : ['Stand wählen', ''];
   if (i === 1) return st && st.markt_id === lzMarkt() ? [st.name, m ? m.name : ''] : ['Stand', m ? m.name : ''];
   if (i === 2) return [m ? m.name : 'Markt', 'Markt'];
-  if (i === 3) return ['Verein', gruppeName(S.user.gruppe_id)];
-  return [S.user.name, rolleText()];
+  return ['Verein', gruppeName(S.user.gruppe_id)];
 }
 function lzOben(i) {
   const n = hinweisZahl();
@@ -175,43 +243,279 @@ function lzOben(i) {
       .join('')}</span>
   </div>`;
 }
-/* Weicher Wechsel: die alte Szene zieht wie eine Kamerafahrt weg, die neue kommt herein */
-function lzSzenen(neu, alt, dir, suf) {
-  const weich = alt && alt !== neu && !S.ruhig;
-  return (
-    (weich ? `<div class="lzszene alt weg${dir}">${lzBild(alt, suf + 'a')}</div>` : '') +
-    `<div class="lzszene${weich ? ' neu' + dir : ''}">${lzBild(neu, suf)}</div>`
-  );
+
+/* ---------- Szenen: Foto als Bühne (deckend zugeschnitten), darin Lichter, Leuchtpunkte und HUD ---------- */
+const lzFotoVon = (e, ort) => (ort === 'g' ? (e <= 1 ? 'markt' : 'verein') : LZ_FOTO[e]);
+const lzKette = (a, b) => Array.from({ length: Math.abs(b - a) + 1 }, (_, k) => a + (b > a ? k : -k));
+const lzPlan = {};
+function lzFunkenHtml(f) {
+  const [g, p] = LZ_FUNKEN[f];
+  return `<span class="lzfunken" style="--s:${g}%">${p
+    .split(' ')
+    .map((xy, k) => {
+      const [x, y] = xy.split(',');
+      return `<i style="left:${x}%;top:${y}%;--d:${((k * 0.83) % 3.1).toFixed(2)}s"></i>`;
+    })
+    .join('')}</span>`;
 }
+function lzOrteHtml(i) {
+  const a = lzAuswahl(i),
+    o = LZ_ORTE[LZ_FOTO[i]];
+  return lzDrei(a.l, a.sel, o.length)
+    .map((x, k) => {
+      const [ox, oy, u] = o[k];
+      return `<button class="lzort${u ? ' u' : ''}${x.matt ? ' matt' : ''}" style="left:${ox * 100}%;top:${oy * 100}%" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><i></i><b>${esc(x.n)}</b></button>`;
+    })
+    .join('');
+}
+/* Ketten-Szenen: unten die höhere Ebene; was erst später sichtbar wird, beginnt unsichtbar. innen: Zusatz je Foto */
+function lzSzenenHtml(kette, ort, innen = {}) {
+  const fotos = [];
+  kette.forEach(e => {
+    const f = lzFotoVon(e, ort);
+    if (!fotos.some(x => x.f === f)) fotos.push({ f, e });
+  });
+  const start = fotos[0].f;
+  return fotos
+    .sort((a, b) => b.e - a.e)
+    .map(({ f }) => {
+      const fk = ort === 'g' && LZ_ORTE[f] ? lzOrt(f) : LZ_FOKUS[f];
+      return `<div class="lzszene" data-lzf="${f}"><div class="lzbuehne" style="--fx:${fk[0]};--fy:${fk[1]}${f === start ? '' : ';opacity:0'}"><div class="lzdrift"><img src="${lzFotoUrl(f)}" alt="" draggable="false">${lzFunkenHtml(f)}${innen[f] || ''}</div></div></div>`;
+    })
+    .join('');
+}
+
+/* ---------- HUD in Mein Bereich: echte Werte ---------- */
+const lzUms = { zeit: 0, werte: {}, laden: false };
+async function lzUmsatzLaden() {
+  if (!kann('auswertung') || lzUms.laden || Date.now() - lzUms.zeit < 120000) return;
+  lzUms.laden = true;
+  const ms = lzMaerkte();
+  const r = await Promise.all(ms.map(m => api({ aktion: 'auswertung', markt_id: m.markt_id }).catch(() => null)));
+  r.forEach((x, k) => {
+    if (x && x.ok) lzUms.werte[ms[k].markt_id] = awSummen(x, 'gesamt').gesamt;
+  });
+  const gut = r.some(x => x && x.ok);
+  lzUms.zeit = gut ? Date.now() : Date.now() - 90000;
+  lzUms.laden = false;
+  if (!gut || ui.page !== 'lz_ich' || ui.lzGross) return;
+  if (lzPlan.laeuft) lzPlan.danach = true;
+  else render();
+}
+function lzPersonen(mid) {
+  const p = new Set();
+  ((D && D.schichten) || []).forEach(s => {
+    if (s.datum === today() && s.status !== 'abgelehnt' && (s.markt_id || (stand(s.stand_id) || {}).markt_id) === mid)
+      p.add(s.benutzer_id || 'p:' + s.platzhalter);
+  });
+  return p.size;
+}
+function lzSchichtText() {
+  const ich = S.user.benutzer_id,
+    h = today();
+  const s = ((D && D.schichten) || [])
+    .filter(x => x.benutzer_id === ich && x.status !== 'abgelehnt' && x.datum >= h)
+    .sort((a, b) => (a.datum + (a.von || '')).localeCompare(b.datum + (b.von || '')))[0];
+  if (!s) return 'keine';
+  const ort = (stand(s.stand_id) || {}).name || (MAERKTE().find(m => m.markt_id === s.markt_id) || {}).name || '';
+  return [s.datum === h ? 'Heute' : fmtDate(s.datum), s.ganz ? 'ganztags' : s.von + '–' + s.bis, ort].filter(Boolean).join(' · ');
+}
+const lzZahl = (w, e) => `<span class="lzzahl" data-w="${w}"${e ? ' data-eur' : ''}>${e ? eur(w) : w}</span>`;
+/* Teil auf dem Foto (Zonen, Beschriftungen) */
+function lzHudBild(verdeckt) {
+  const ms = lzMaerkte().slice(0, 2),
+    plan = kann('plan'),
+    ums = kann('auswertung');
+  const zonen = ms.map((m, k) => {
+    const z = LZ_ZONEN[k],
+      w = lzUms.werte[m.markt_id];
+    return {
+      poly: `<polygon points="${z.p}"></polygon>`,
+      tag: `<div class="lztag" style="${z.t}"><b>${esc(m.name)}</b><span>${lzStaende(m.markt_id).length} Stände${plan ? ` · ${lzZahl(lzPersonen(m.markt_id))} Pers.` : ''}</span>${ums && w != null ? `<span>${lzZahl(w, true)}</span>` : ''}</div>`
+    };
+  });
+  return `<div class="lzhud"${verdeckt}><svg class="lzhudsvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${zonen.map(z => z.poly).join('')}<path class="lzkreuz" d="M47 41h-3M50 38.5V36M53 41h3M50 43.5V46"></path></svg>${zonen.map(z => z.tag).join('')}</div>`;
+}
+/* Teil am Kopf (Rahmen, persönliche Werte, Summe) */
+function lzHudRahmen(verdeckt) {
+  const a = meineAufgaben().length,
+    ums = kann('auswertung'),
+    w = Object.values(lzUms.werte);
+  return `<div class="lzhud lzhudrahmen"${verdeckt} aria-hidden="true"><i></i><i></i><i></i><i></i><span class="lzscan"></span>
+    <div class="lzhudpanel"><b class="lzhudname">${esc(S.user.name)}<small>${esc(rolleText())}</small></b><small>Schicht</small><b>${esc(lzSchichtText())}</b><small>Aufgaben</small><b>${a ? lzZahl(a) : 'keine'}</b>${
+      ums
+        ? `<small>Umsatz Σ</small><b>${
+            w.length
+              ? lzZahl(
+                  w.reduce((x, y) => x + y, 0),
+                  true
+                )
+              : '…'
+          }</b>`
+        : ''
+    }</div></div>`;
+}
+/* Aufbau zeichnen: Rahmen, Zonen, Zahlen zählen hoch */
+function lzHudZeichnen(box) {
+  if (S.ruhig || lzAus('hud')) return;
+  box.querySelectorAll('.lzhud').forEach(h => h.classList.add('zeichnen'));
+  box.querySelectorAll('.lzzahl').forEach(el => {
+    const w = +el.dataset.w,
+      e = 'eur' in el.dataset,
+      t0 = performance.now();
+    const f = t => {
+      const p = Math.min(1, (t - t0) / 900),
+        v = Math.round(w * (1 - Math.pow(1 - p, 3)));
+      el.textContent = e ? eur(v) : v;
+      if (p < 1 && el.isConnected) requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  });
+}
+
+/* ---------- Kamerafahrt ---------- */
+const lzEase = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const lzGlatt = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/* Zoom von Ebene zu Ebene, über alle Zwischenbilder; Rückgabe: Dauer in ms */
+function lzFahrt(box, kette, ort) {
+  const schritte = [];
+  for (let n = 1; n < kette.length; n++) {
+    const a = kette[n - 1],
+      b = kette[n],
+      fa = lzFotoVon(a, ort),
+      fb = lzFotoVon(b, ort);
+    if (fa !== fb) schritte.push({ p: a > b ? fa : fb, c: a > b ? fb : fa, rein: a > b });
+    else if (ort === 'k' && a + b === 7) schritte.push({ hud: b === 4 });
+  }
+  if (!schritte.length) return 0;
+  const zooms = schritte.filter(st => st.hud == null),
+    dz = schritte.length === 1 ? 900 : 560;
+  const buehne = f => box.querySelector(`.lzszene[data-lzf="${f}"] .lzbuehne`);
+  const anims = [];
+  let t0 = 0;
+  schritte.forEach(st => {
+    const d = st.hud != null ? 420 : dz,
+      opt = { duration: d, delay: t0, fill: 'forwards' };
+    t0 += d;
+    if (st.hud != null) {
+      box
+        .querySelectorAll('.lzhud')
+        .forEach(h =>
+          anims.push(h.animate([{ opacity: st.hud ? 0 : 1 }, { opacity: st.hud ? 1 : 0 }], Object.assign({ easing: 'ease-in-out' }, opt)))
+        );
+      if (st.hud) setTimeout(() => lzHudZeichnen(box), opt.delay);
+      return;
+    }
+    const n = zooms.indexOf(st),
+      letzte = zooms.length - 1;
+    const ease = letzte === 0 ? lzEase : n === 0 ? t => t * t : n === letzte ? t => 1 - (1 - t) * (1 - t) : t => t;
+    const P = buehne(st.p),
+      C = buehne(st.c),
+      an = lzAnker(st.c);
+    if (!P || !C) return;
+    const rp = P.getBoundingClientRect(),
+      rc = C.getBoundingClientRect();
+    const A = [rp.left + an.a[0] * rp.width, rp.top + an.a[1] * rp.height],
+      B = [rc.left + an.b[0] * rc.width, rc.top + an.b[1] * rc.height];
+    const kp = [],
+      kc = [];
+    for (let j = 0; j <= 24; j++) {
+      const t = j / 24,
+        u = st.rein ? ease(t) : 1 - ease(t);
+      const z = Math.pow(an.s, u),
+        w = (z - 1) / (an.s - 1),
+        k = z / an.s;
+      const X = A[0] + (B[0] - A[0]) * w,
+        Y = A[1] + (B[1] - A[1]) * w;
+      kp.push({
+        offset: t,
+        opacity: 1,
+        transform: `translate(${X - rp.left - z * an.a[0] * rp.width}px,${Y - rp.top - z * an.a[1] * rp.height}px) scale(${z})`
+      });
+      kc.push({
+        offset: t,
+        opacity: lzGlatt(0.1, 0.55, u),
+        '--m': (8 + 92 * lzGlatt(0.3, 1, u)).toFixed(1) + '%',
+        transform: `translate(${X - rc.left - k * an.b[0] * rc.width}px,${Y - rc.top - k * an.b[1] * rc.height}px) scale(${k})`
+      });
+    }
+    C.classList.add('lzmaske');
+    anims.push(P.animate(kp, opt), C.animate(kc, opt));
+  });
+  const ziel = lzFotoVon(kette[kette.length - 1], ort),
+    lauf = {};
+  lzPlan.laeuft = lauf;
+  box.classList.add('lzfahrt');
+  Promise.all(anims.map(a => a.finished)).then(
+    () => {
+      if (lzPlan.laeuft !== lauf) return;
+      lzPlan.laeuft = null;
+      box.classList.remove('lzfahrt');
+      box.querySelectorAll('.lzszene').forEach(s => s.dataset.lzf !== ziel && s.remove());
+      if (ort === 'k' && kette[kette.length - 1] !== 4) box.querySelectorAll('.lzhud').forEach(h => h.remove());
+      box.querySelectorAll('.lzbuehne, .lzhud').forEach(el => {
+        el.style.opacity = '';
+        el.classList.remove('lzmaske');
+      });
+      anims.forEach(a => a.cancel());
+      if (lzPlan.danach) {
+        lzPlan.danach = false;
+        render();
+      }
+    },
+    () => {}
+  );
+  return t0;
+}
+
 function lzKopf() {
-  const i = lzEbene();
+  const i = lzEbene(),
+    unter = lzUnterseite();
   if (ui.lzQ && ui.lzQ.seite !== ui.page) ui.lzQ = null;
-  if (render.page !== ui.page) ui.lzKlein = false;
-  app.classList.toggle('lzklein', !!ui.lzKlein && !lzUnterseite());
+  const neu = render.page !== ui.page;
+  if (neu) ui.lzKlein = false;
+  app.classList.toggle('lzklein', !!ui.lzKlein && !unter);
   ui.lzE = i;
   const ein = ui.lzDir ? ' von' + ui.lzDir : '';
-  const szene = lzSzenen(LZ_SZENE[i], ui.lzAlt != null ? LZ_SZENE[ui.lzAlt] : null, ui.lzDir || 'r', 'k');
-  ui.lzDir = ui.lzAlt = null;
-  if (lzUnterseite()) return `<header class="lzkopf schmal e${i}" data-lzkopf>${szene}${lzOben(i)}</header>`;
-  const [t, u] = lzTitel(i),
-    a = lzAuswahl(i);
-  const chips = a
-    ? lzDrei(a.l, a.sel)
-        .map(x => `<button class="lzchip" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}">${esc(x.n)}</button>`)
-        .join('') + (a.l.length > 3 ? `<button class="lzchip mehr" data-lzmehr>+${a.l.length - 3}</button>` : '')
-    : '';
+  const kette = !unter && ui.lzAlt != null && ui.lzAlt !== i && lzBewegt() ? lzKette(ui.lzAlt, i) : [i];
+  lzPlan.k = kette.length > 1 ? { kette, h: ui.lzH } : null;
+  ui.lzDir = ui.lzAlt = ui.lzH = null;
+  const hud = !unter && kette.includes(4),
+    verdeckt = hud && kette[0] !== 4 ? ' style="opacity:0"' : '';
+  lzPlan.hud = hud && i === 4 && neu && kette.length === 1;
+  if (i === 4 && !unter) lzUmsatzLaden();
+  const innen = {};
+  if (!unter && (i === 2 || i === 3)) innen[LZ_FOTO[i]] = lzOrteHtml(i);
+  if (hud) innen.verein = (innen.verein || '') + lzHudBild(verdeckt);
+  const szene = lzSzenenHtml(kette, 'k', innen) + '<div class="lzschnee" aria-hidden="true"></div>' + (hud ? lzHudRahmen(verdeckt) : '');
+  if (unter) return `<header class="lzkopf schmal e${i}" data-lzkopf>${szene}${lzOben(i)}</header>`;
+  const a = lzAuswahl(i),
+    n = a ? a.l.length - LZ_ORTE[LZ_FOTO[i]].length : 0;
+  const titel = i === 4 ? '' : `<div class="lztitel${ein}"><b>${esc(lzTitel(i)[0])}</b><small>${esc(lzTitel(i)[1])}</small></div>`;
   return `<header class="lzkopf e${i}" data-lzkopf>
     ${szene}
     ${lzOben(i)}
-    <div class="lztitel${a ? ' hoch' : ''}${ein}"><b>${esc(t)}</b><small>${esc(u)}</small></div>
-    ${chips ? `<div class="lzchips">${chips}</div>` : ''}
+    ${titel}
+    ${n > 0 ? `<button class="lzchip lzmehr" data-lzmehr>+${n}</button>` : ''}
   </header>
   <button class="lzleiste" data-lzauf aria-label="Menü"><span></span></button>`;
 }
 
-/* Ebenen-Seiten: nur Kacheln, Titel und Bild stehen im Kopf */
+/* Ebenen-Seiten: Kacheln; Markt/Verein ohne Kacheln zeigen die Auswahl */
 function lzKachelHtml(i) {
   const k = lzKacheln(i);
+  if (!k.length && (i === 2 || i === 3)) {
+    const a = lzAuswahl(i);
+    return `<div class="lzkacheln">${a.l
+      .map(
+        x =>
+          `<button class="lzkachel${x.matt ? ' matt' : ''}" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><span class="ic">${i === 2 ? I.pin : I.cal}</span><span class="t">${esc(x.n)}</span></button>`
+      )
+      .join('')}</div>`;
+  }
   const ohne = i === 1 && !(stand() && stand().markt_id === lzMarkt());
   return `<div class="lzkacheln">${k
     .filter(x => !ohne || x[0] === 'schichten')
@@ -257,7 +561,7 @@ function lzGrossHtml() {
     karten = lzStaende(mid).map(s => {
       const an = (g.st || S.stand_id) === s.stand_id;
       const info = eingeteilt(s.stand_id) ? 'heute eingeteilt' : leitet(s.stand_id) ? 'Leitung' : naechsteZeit(s);
-      return `<button class="lzkarte${an ? ' an' : ''}${eingeteilt(s.stand_id) || leitet(s.stand_id) || darfStand(s.stand_id) ? '' : ' matt'}" data-lzgst="${esc(s.stand_id)}">${I.pin}<b>${esc(s.name)}</b><small>${esc(info)}</small></button>`;
+      return `<button class="lzkarte${an ? ' an' : ''}${lzStandFrei(s.stand_id) ? '' : ' matt'}" data-lzgst="${esc(s.stand_id)}">${I.pin}<b>${esc(s.name)}</b><small>${esc(info)}</small></button>`;
     });
   else if (i === 2)
     karten = lzMaerkte().map(
@@ -269,14 +573,14 @@ function lzGrossHtml() {
   const unter = i <= 1 ? (m ? m.name : '') : i === 2 ? gruppeName(S.user.gruppe_id) : i === 4 ? S.user.name : '';
   const l = lzEbenen(),
     k = l.indexOf(i);
-  const bild = e => (e <= 1 ? 'platz' : e === 4 ? 'ichgross' : 'karte');
   const dir = g.dir ? ' von' + g.dir : '';
-  const szene = lzSzenen(bild(i), g.alt != null ? bild(g.alt) : null, g.dir || 'r', 'g');
+  const kette = g.alt != null && g.alt !== i && lzBewegt() ? lzKette(g.alt, i) : [i];
+  lzPlan.g = kette.length > 1 ? kette : null;
   const auf = g.auf;
   g.dir = g.alt = null;
   g.auf = false;
   return `<div class="lzgross e${i}${auf ? ' auf' : ''}" data-lzgross>
-    ${szene}
+    ${lzSzenenHtml(kette, 'g')}<div class="lzschnee" aria-hidden="true"></div>
     <div class="lzgkopf"><button data-lzgs="-1" aria-label="Ebene zurück"${k > 0 ? '' : ' disabled'}>${I.back}</button><div class="lzgtitel${dir}"><b>${LZ_NAME[i]}</b><small>${esc(unter)}</small></div><button class="vor" data-lzgs="1" aria-label="Ebene vor"${k < l.length - 1 ? '' : ' disabled'}>${I.back}</button></div>
     <nav class="lzgebenen" aria-label="Ebenen">${l.map(x => `<button data-lzge="${x}" aria-pressed="${x === i}">${LZ_NAME[x]}</button>`).join('')}</nav>
     <div class="lzkarten${dir}">${karten.join('') || listeLeer('Nichts zu wählen')}</div>
@@ -294,11 +598,14 @@ function lzGrossFertig() {
   const g = ui.lzGross;
   if (!g) return;
   ui.lzGross = null;
+  const alt = lzEbene(),
+    war = lzUnterseite();
   if (g.mk) lzMarktSetzen(g.mk);
   if (g.st) lzStandSetzen(g.st);
   const i = g.e;
-  if (i === lzEbene() && !lzUnterseite()) return render();
-  ui.lzDir = 'r';
+  if (i === alt && !war) return render();
+  ui.lzDir = i < alt ? 'l' : 'r';
+  if (!war) lzVon(alt);
   verlassen(() => (i ? go(LZ[i]) : home()));
 }
 
@@ -359,7 +666,20 @@ function lzLeiste(el, auf, fn) {
     if (auf ? dy > -10 : dy < 10) fn();
   });
 }
+/* Fotos einmal laden und dekodiert halten, damit das Neuzeichnen nicht flackert */
+function lzVorladen() {
+  if (lzVorladen.l) return;
+  lzVorladen.l = ['kasse', 'stand', 'markt', 'verein'].map(f => {
+    const im = new Image();
+    im.src = lzFotoUrl(f);
+    if (im.decode) im.decode().catch(() => {});
+    return im;
+  });
+}
 function lzBind(root) {
+  lzVorladen();
+  /* Effekte laufen über das Neuzeichnen hinweg weiter */
+  app.style.setProperty('--lzt', (performance.now() / 1000).toFixed(2));
   const unter = lzUnterseite();
   const auf = () => {
     ui.lzGross = { e: lzEbene(), auf: true };
@@ -371,11 +691,21 @@ function lzBind(root) {
     else if (ui.service) lzServiceZu();
   };
   const kopf = root.querySelector('[data-lzkopf]');
-  if (kopf)
+  if (kopf) {
     lzGeste(kopf, (dx, dy) => {
       if (lzQuer(dx, dy)) return unter ? dx > 0 && zurueck() : lzSchritt(dx < 0 ? 1 : -1);
       if (!unter && lzRunter(dx, dy)) auf();
     });
+    lzPlan.laeuft = null;
+    const p = lzPlan.k;
+    lzPlan.k = null;
+    if (p) {
+      const t = lzFahrt(kopf, p.kette, 'k');
+      if (t && p.h && p.h !== kopf.offsetHeight && !app.classList.contains('lzklein'))
+        kopf.animate([{ height: p.h + 'px' }, { height: kopf.offsetHeight + 'px' }], { duration: Math.min(t, 700), easing: 'ease-in-out' });
+    }
+    if (lzPlan.hud) lzHudZeichnen(kopf);
+  }
   /* Arbeitsfläche: beim Scrollen geht das Bild nach oben weg; ganz oben nochmal herunterziehen öffnet das Menü */
   const sc = root.querySelector('#gw') || root.querySelector('#pb');
   if (sc && !unter) {
@@ -403,29 +733,26 @@ function lzBind(root) {
       (dx, dy, st) => !st.quer && lzQuer(dx, dy) && dx > 0 && zurueck(),
       t => ({ quer: lzScrolltQuer(t, pg) })
     );
-  setTimeout(() => root.querySelectorAll('.lzszene.alt').forEach(x => x.remove()), 800);
   root.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => verlassen(home)));
   root.querySelectorAll('.lzoben [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
   root.querySelectorAll('[data-lze]').forEach(b => b.addEventListener('click', () => lzZu(+b.dataset.lze)));
+  /* Leuchtpunkt bzw. Auswahl antippen: wählen und hineinzoomen */
   root.querySelectorAll('[data-lzst]').forEach(b =>
     b.addEventListener('click', () => {
       lzStandSetzen(b.dataset.lzst);
-      render();
+      lzZu(1);
       loadImages();
     })
   );
-  root.querySelectorAll('[data-lzmk]').forEach(b =>
-    b.addEventListener('click', () => {
-      lzMarktSetzen(b.dataset.lzmk);
-      render();
-    })
-  );
+  root.querySelectorAll('[data-lzmk]').forEach(b => b.addEventListener('click', () => lzMarktWahl(b.dataset.lzmk)));
   const leiste = root.querySelector('[data-lzauf]');
   if (leiste) lzLeiste(leiste, true, auf);
   const mehr = root.querySelector('[data-lzmehr]');
   if (mehr) mehr.addEventListener('click', auf);
   const gr = root.querySelector('[data-lzgross]');
   if (!gr) return;
+  if (lzPlan.g) lzFahrt(gr, lzPlan.g, 'g');
+  lzPlan.g = null;
   const ebene = d => {
     const l = lzEbenen(),
       k = l.indexOf(ui.lzGross.e);

@@ -388,6 +388,8 @@ N=A+'/neu'
 os.makedirs(N, exist_ok=True)
 for f in ['index.html','app.js','seiten.js','verwaltung.js','fritteuse.js','modern.js','demo-daten.js','demo-server.js','demo-gs.js','logo.png','icon-192.png','icon-512.png']:
     shutil.copy(A+'/'+f, N)
+# Fotos der modernen Oberfläche
+shutil.copytree(A+'/szenen', N+'/szenen', dirs_exist_ok=True)
 open(N+'/config.js','w').write("/* Vorschau 3.1: läuft komplett auf dem Gerät, nichts wird ins Sheet geschrieben */\nwindow.KASSE_CONFIG = { API_URL: '', VORSCHAU: true };\n")
 open(N+'/sw.js','w').write(sw.replace("const CACHE = 'kasse-v3.1'","const CACHE = 'kasse-neu-v3.1'"))
 m=json.load(open(A+'/manifest.webmanifest'))

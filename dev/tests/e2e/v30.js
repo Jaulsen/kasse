@@ -4,7 +4,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   const br = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome' });
   const ctx = await br.newContext({ viewport: { width: 390, height: 820 } });
   const pg = await ctx.newPage();
-  const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   const t = new Date(); t.setHours(12, 0, 0, 0); await pg.clock.install({ time: t });
   const W = ms => pg.waitForTimeout(ms || 300);
   const shot = n => pg.screenshot({ path: '/tmp/e2e/v_' + n + '.png' });

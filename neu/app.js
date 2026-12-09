@@ -222,6 +222,7 @@ function keepDevice() {
     kachel: S.kachel,
     ruhig: S.ruhig,
     ui: S.ui,
+    lzAus: S.lzAus,
     uhr: S.uhr,
     installGezeigt: S.installGezeigt,
     rundgang: S.rundgang
@@ -834,8 +835,8 @@ function render() {
   save();
   const lz = modern();
   const gedockt = !lz && !!(S.user && D && S.user.status === 'aktiv' && dock());
-  app.className =
-    'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + (lz ? ' ui-modern' : '');
+  const lzk = lz ? ' ui-modern' + lzFxKlassen() : '';
+  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
   document.body.classList.toggle('lzbody', lz);
   if (!lz) ui.lzGross = null;
   if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
