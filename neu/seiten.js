@@ -97,711 +97,298 @@ function stornoEnqueue(id, still) {
     toast('Storniert');
   }
 }
-P.bons = {
-  titel: 'Meine Bons',
-  body: () => {
-    const can = stornoable();
-    const l = myBons().slice(0, 20);
-    return l.length ? l.map(b => bonKarte(b, can.includes(b.bon_id))).join('') : listeLeer('Noch keine Bons');
-  },
-  bind: root => {
-    bindConfirm(root, id => stornoEnqueue(id));
-    root.querySelectorAll('[data-bkorr]').forEach(x =>
-      x.addEventListener('click', () => {
-        ui.korr = { bon: S.bons.find(b => b.bon_id === x.dataset.bkorr), zurueck: 'bons' };
-        go('korrigieren');
-      })
-    );
-  }
-};
-
-/* ---------- Meine Schichten: eigene Schichten und Eintragen an einem Ort ---------- */
-const STATUS_TEXT = { vorgeschlagen: 'wartet auf Bestätigung', verknuepfung: 'Zuordnung offen', abgelehnt: 'abgelehnt', geplant: 'bestätigt' };
-const statusText = s => (s.loeschen ? 'Löschen angefragt' : s.status === 'vorgeschlagen' && s.ersetzt ? 'Wechsel angefragt' : STATUS_TEXT[s.status]);
-const kommendeTage = st => ((st && st.standzeiten) || []).filter(z => z.datum >= today());
-P.schichten = {
-  get form() {
-    return !!ui.sf;
-  },
-  open: () => {
-    ui.sfFehler = null;
-    ui.sf = null;
-  },
-  titel: () => (ui.sf && ui.sf.schicht_id ? 'Schicht ändern' : 'Meine Schichten'),
-  body: () => {
-    const meine = (D.schichten || [])
-      .filter(s => s.benutzer_id === S.user.benutzer_id && s.datum >= today())
-      .sort((a, b) => (a.datum + a.von).localeCompare(b.datum + b.von));
-    const ersetzt = meine.map(s => s.ersetzt).filter(Boolean);
-    const liste = meine.length
-      ? meine
-          .map(s => {
-            const jetzt = s.datum === today() && nowMin() >= toMin(s.von) && nowMin() <= toMin(s.bis);
-            const aenderbar = s.status === 'vorgeschlagen' || (s.status === 'geplant' && !ersetzt.includes(s.schicht_id) && !s.loeschen);
-            const wechsel = ersetzt.includes(s.schicht_id);
-            return `<div class="schicht${jetzt ? ' jetzt' : ''}${s.status !== 'geplant' ? ' offen' : ''}"${aenderbar && !ui.sf ? ` data-sedit="${esc(s.schicht_id)}" role="button" tabindex="0"` : ''}>
-        <div class="sd"><b>${tagText(s.datum)}</b><span class="num">${s.von}–${s.bis}</span></div>
-        <div class="si"><b>${esc(s.aufgabe)}</b><span>${esc(standName(s.stand_id))}${jetzt ? ' · jetzt' : ''}${wechsel ? ' · Wechsel läuft' : statusText(s) ? ' · ' + statusText(s) : ''}${wartet(s.schicht_id) ? ' <span class="spin sm"></span>' : ''}</span></div>
-        ${s.status === 'vorgeschlagen' ? `<button class="del" data-sdel="${esc(s.schicht_id)}" aria-label="Zurückziehen">${I.trash}</button>` : aenderbar ? `<span class="chev">${I.edit}</span>` : ''}</div>`;
-          })
-          .join('')
-      : listeLeer('Noch keine Schicht');
-    return (ui.sf ? eintragForm() : '') + liste;
-  },
-  leiste: () => (ui.sf ? '' : '<button class="btn wide" data-neu>Schicht eintragen</button>'),
-  bind: root => {
-    const n = root.querySelector('[data-neu]');
-    if (n)
-      n.addEventListener('click', () => {
-        const offen = STAENDE().filter(st => kommendeTage(st).length);
-        const st = offen.find(x => x.stand_id === S.stand_id) || offen[0];
-        if (!st) return toast('Keine Standzeiten geplant');
-        const z = kommendeTage(st)[0];
-        ui.sf = { stand_id: st.stand_id, datum: z.datum };
-        ui.sfFehler = null;
-        render();
-        const pb = app.querySelector('#pb');
-        if (pb) pb.scrollTop = 0;
-      });
-    root.querySelectorAll('[data-sdel]').forEach(b =>
-      b.addEventListener('click', e => {
-        e.stopPropagation();
-        aktion('schicht_loeschen', { schicht_id: b.dataset.sdel });
-        render();
-        toast('Zurückgezogen');
-      })
-    );
-    // Eigene Schicht ändern: Vorschläge direkt, bestätigte als Wechsel
-    root.querySelectorAll('[data-sedit]').forEach(b =>
-      b.addEventListener('click', () => {
-        const s = D.schichten.find(x => x.schicht_id === b.dataset.sedit);
-        if (!s) return;
-        ui.sf = {
-          schicht_id: s.schicht_id,
-          status: s.status,
-          stand_id: s.stand_id,
-          standAlt: s.stand_id,
-          datum: s.datum,
-          von: s.von,
-          bis: s.bis,
-          aufgabe: s.aufgabe
-        };
-        ui.sfFehler = null;
-        render();
-        const pb = app.querySelector('#pb');
-        if (pb) pb.scrollTop = 0;
-      })
-    );
-    const f = root.querySelector('.sform');
-    if (f) bindEintragForm(f);
-  }
-};
-/* Belegung als Balken je Aufgabe, ohne Namen */
-function belegungHtml(sid, datum, sz, ausser, eigen) {
-  const l = (D.schichten || []).filter(s => s.stand_id === sid && s.datum === datum && s.status !== 'abgelehnt' && s.schicht_id !== ausser);
-  let a = toMin(sz.von),
-    e = toMin(sz.bis);
-  l.forEach(s => {
-    a = Math.min(a, toMin(s.von));
-    e = Math.max(e, toMin(s.bis));
-  });
-  a = Math.floor(a / 60) * 60;
-  e = Math.ceil(e / 60) * 60;
-  const span = Math.max(60, e - a),
-    pct = m => (((m - a) / span) * 100).toFixed(2) + '%';
-  const aufg = [...new Set(l.map(s => s.aufgabe))].sort((x, y) => (D.aufgaben || []).indexOf(x) - (D.aufgaben || []).indexOf(y));
-  const stunden = [];
-  for (let h = a / 60; h * 60 <= e; h += span > 600 ? 2 : 1) stunden.push(h);
-  const blk = (s, cls) =>
-    `<span class="blk${cls || ''}" style="left:${pct(toMin(s.von))};width:calc(${pct(toMin(s.bis))} - ${pct(toMin(s.von))});background:${aufgabeFarbe(s.aufgabe)}"></span>`;
-  return `<div class="beleg"><small>Belegung · Stand offen ${sz.von}–${sz.bis}</small>
-    <div class="scale">${stunden.map(h => `<span style="left:${pct(h * 60)}">${h}</span>`).join('')}</div>
-    ${
-      aufg
-        .map(
-          x =>
-            `<div class="brow"><span>${esc(x)}</span><div class="track"><span class="offenzeit" style="left:${pct(toMin(sz.von))};width:calc(${pct(toMin(sz.bis))} - ${pct(toMin(sz.von))})"></span>${l
-              .filter(s => s.aufgabe === x)
-              .map(s => blk(s, s.status !== 'geplant' ? ' vor' : ''))
-              .join('')}</div></div>`
-        )
-        .join('') || '<span class="muted">noch niemand</span>'
-    }
-    ${eigen && eigen.von && eigen.bis ? `<div class="brow mein"><span>Du</span><div class="track"><span class="blk" style="left:${pct(toMin(eigen.von))};width:calc(${pct(toMin(eigen.bis))} - ${pct(toMin(eigen.von))});background:var(--green)"></span></div></div>` : ''}</div>`;
-}
-function eintragForm() {
-  const d = ui.sf,
-    st = stand(d.stand_id);
-  const tage = kommendeTage(st);
-  if (!tage.some(z => z.datum === d.datum)) d.datum = tage[0] ? tage[0].datum : today();
-  const sz = tage.find(z => z.datum === d.datum) || { von: '10:00', bis: '14:00' };
-  const staende = STAENDE().filter(x => kommendeTage(x).length);
-  const aufg = (D.aufgaben || []).filter(a => a !== 'Standleitung').concat(EGAL);
-  const wahl = d.aufgabe && aufg.includes(d.aufgabe) ? d.aufgabe : aufg[0];
-  const eigen = d.ganz !== false ? { von: sz.von, bis: sz.bis } : { von: d.von || sz.von, bis: d.bis || sz.bis };
-  return `<div class="sform card">
-    ${staende.length > 1 ? `<div class="field"><label>Stand</label><div class="chips wrap" id="sf-s">${staende.map(x => `<button class="chip" data-s="${esc(x.stand_id)}" aria-pressed="${x.stand_id === d.stand_id}">${esc(x.name)}</button>`).join('')}</div></div>` : `<b>${esc(st.name)}</b>`}
-    <div class="field"><label>Tag</label><div class="chips wrap" id="sf-t">${tage.map(z => `<button class="chip" data-t="${z.datum}" aria-pressed="${z.datum === d.datum}">${tagText(z.datum)}</button>`).join('')}</div></div>
-    ${zeitFeld(d, sz)}
-    <div class="field"><label>Aufgabe</label><div class="chips wrap" id="sf-a">${aufg.map(a => `<button class="chip${a === EGAL ? ' egal' : ''}" data-a="${esc(a)}" aria-pressed="${wahl === a}">${esc(a)}</button>`).join('')}</div></div>
-    ${belegungHtml(d.stand_id, d.datum, sz, d.schicht_id, eigen)}
-    ${d.status === 'geplant' ? '<p class="muted" style="margin:0">Änderung als Wechsel · die Standleitung bestätigt</p>' : ''}
-    ${ui.sfFehler ? `<p class="err">${esc(ui.sfFehler)}</p>` : ''}
-    <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.schicht_id && d.status === 'geplant' ? `<button class="btn ghost sm danger-t" data-x="sdel">${planLeitet(d.standAlt || d.stand_id) ? 'Löschen' : 'Löschen anfragen'}</button>` : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">${d.schicht_id ? (d.status === 'geplant' ? 'Wechsel anfragen' : 'Ändern') : 'Eintragen'}</button></div></div>`;
-}
-const EGAL = 'Egal';
-function bindEintragForm(f) {
-  const d = ui.sf;
-  const sz = () => kommendeTage(stand(d.stand_id)).find(z => z.datum === d.datum) || { von: '10:00', bis: '14:00' };
-  const erfassen = () => {
-    zeitLesen(f, d, sz());
-    const a = f.querySelector('#sf-a [aria-pressed="true"]');
-    if (a) d.aufgabe = a.dataset.a;
-  };
-  fehlerWeg(f, 'sfFehler');
-  f.querySelectorAll('#sf-z [data-z]').forEach(b =>
-    b.addEventListener('click', () => {
-      erfassen();
-      d.ganz = b.dataset.z === '1';
-      render();
-    })
-  );
-  f.querySelectorAll('#sf-s [data-s]').forEach(b =>
-    b.addEventListener('click', () => {
-      erfassen();
-      d.stand_id = b.dataset.s;
-      d.von = d.bis = null;
-      if (d.ganz === false) d.ganz = undefined;
-      render();
-    })
-  );
-  f.querySelectorAll('#sf-t [data-t]').forEach(b =>
-    b.addEventListener('click', () => {
-      erfassen();
-      d.datum = b.dataset.t;
-      d.von = d.bis = null;
-      if (d.ganz === false) d.ganz = undefined;
-      render();
-    })
-  );
-  f.querySelectorAll('#sf-a [data-a]').forEach(b =>
-    b.addEventListener('click', () => f.querySelectorAll('#sf-a [data-a]').forEach(x => x.setAttribute('aria-pressed', x === b)))
-  );
-  f.querySelectorAll('#sf-von, #sf-bis').forEach(i =>
-    i.addEventListener('change', () => {
-      erfassen();
-      render();
-    })
-  );
-  f.querySelector('[data-x="abbr"]').addEventListener('click', () => {
-    ui.sf = null;
-    render();
-  });
-  const del = f.querySelector('[data-x="sdel"]');
-  if (del)
-    del.addEventListener('click', () => {
-      const direkt = planLeitet(d.standAlt || d.stand_id);
-      aktion('schicht_loeschen', Object.assign({ schicht_id: d.schicht_id }, direkt ? {} : { anfrage: true }));
-      ui.sf = null;
-      render();
-      toast(direkt ? 'Gelöscht' : 'Löschen angefragt');
-    });
-  f.querySelector('[data-x="spe"]').addEventListener('click', () => {
-    erfassen();
-    // Bestätigte Schicht: neue Schicht als Wechsel, die alte gilt bis zur Bestätigung
-    const wechsel = d.schicht_id && d.status === 'geplant';
-    const schicht = {
-      schicht_id: !d.schicht_id || wechsel ? uid().replace(/-/g, '').slice(0, 10) : d.schicht_id,
-      stand_id: d.stand_id,
-      datum: d.datum,
-      von: d.von,
-      bis: d.bis,
-      aufgabe: d.aufgabe,
-      benutzer_id: S.user.benutzer_id
-    };
-    if (wechsel) schicht.ersetzt = d.schicht_id;
-    ui.sfFehler = !d.von || !d.bis || toMin(d.bis) <= toMin(d.von) ? 'Zeiten prüfen.' : null;
-    if (ui.sfFehler) return render();
-    const alte = ueberschneidungen(S.user.benutzer_id, d.datum, d.von, d.bis, [d.schicht_id], d.stand_id);
-    if (alte.length) {
-      ui.konflikt = { schicht, alte, name: S.user.name, form: 'sf' };
-      return go('konflikt');
-    }
-    aktion('schicht_speichern', { schicht });
-    ui.sf = null;
-    render();
-    toast(wechsel ? 'Wechsel angefragt' : planLeitet(d.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
-  });
-}
-
-/* ---------- Schichtplan / Personalplanung ---------- */
-const AUFGABE_FARBE = ['#1F6E24', '#2158A1', '#A8352A', '#B07A2A', '#6B4FA0', '#2E8A8A', '#8B5A2B'];
-const aufgabeFarbe = a => (a === EGAL ? '#8A948C' : AUFGABE_FARBE[Math.max(0, (D.aufgaben || []).indexOf(a)) % AUFGABE_FARBE.length]);
-const planSid = () => ui.planStand || S.stand_id;
-function planTage() {
-  const st = stand(planSid());
-  const t = today();
-  const tage = (st.standzeiten || []).map(z => z.datum);
-  (D.schichten || []).forEach(s => {
-    if (s.stand_id === planSid() && !tage.includes(s.datum)) tage.push(s.datum);
-  });
-  return tage
-    .filter(d => d >= t)
-    .sort()
-    .concat(
-      tage
-        .filter(d => d < t)
-        .sort()
-        .reverse()
-    )
-    .filter((d, i, a) => a.indexOf(d) === i);
-}
-/* Doppelt eingeteilt: selber Stand oder anderer Markt; andere Stände desselben Markts sind erlaubt */
-function ueberschneidungen(benutzerId, datum, von, bis, ausser, sid) {
-  const aus = [].concat(ausser || []),
-    markt = sid && (stand(sid) || {}).markt_id;
-  return (D.schichten || []).filter(
-    s =>
-      benutzerId &&
-      s.benutzer_id === benutzerId &&
-      !(markt && s.stand_id !== sid && (stand(s.stand_id) || {}).markt_id === markt) &&
-      !aus.includes(s.schicht_id) &&
-      s.datum === datum &&
-      s.status !== 'abgelehnt' &&
-      toMin(s.von) < toMin(bis) &&
-      toMin(s.bis) > toMin(von)
-  );
-}
-const ueberschneidung = (...a) => ueberschneidungen(...a)[0];
-/* Zeiten in der Standzeit, in denen niemand eingeteilt ist: [['14:00', '16:00'], …] */
-function luecken(schichten, sz) {
-  const a = toMin(sz.von),
-    e = toMin(sz.bis),
-    hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  const bl = schichten
-    .map(s => [Math.max(a, toMin(s.von)), Math.min(e, toMin(s.bis))])
-    .filter(x => x[1] > x[0])
-    .sort((x, y) => x[0] - y[0]);
-  const out = [];
-  let pos = a;
-  bl.forEach(x => {
-    if (x[0] > pos) out.push([hm(pos), hm(x[0])]);
-    pos = Math.max(pos, x[1]);
-  });
-  if (pos < e) out.push([hm(pos), hm(e)]);
-  return out;
-}
-const schichtKurz = s => `${tagText(s.datum)} ${s.von}–${s.bis} · ${s.aufgabe} · ${standName(s.stand_id)}`;
-
-/* Zeit: ganztägig (Standzeit des Tages) oder eigenes Zeitfenster */
-function zeitFeld(d, sz) {
-  if (d.ganz === undefined) d.ganz = !d.von || (d.von === sz.von && d.bis === sz.bis);
-  return `<div class="field"><label>Zeit</label><div class="seg" id="sf-z"><button data-z="1" aria-pressed="${d.ganz}">Ganztägig ${sz.von}–${sz.bis}</button><button data-z="0" aria-pressed="${!d.ganz}">Zeitfenster</button></div></div>
-    ${d.ganz ? '' : `<div class="formrow"><div class="field"><label for="sf-von">Von</label><input type="time" id="sf-von" step="900" value="${esc(d.von || sz.von)}"></div><div class="field"><label for="sf-bis">Bis</label><input type="time" id="sf-bis" step="900" value="${esc(d.bis || sz.bis)}"></div></div>`}`;
-}
-function zeitLesen(f, d, sz) {
-  if (d.ganz) {
-    d.von = sz.von;
-    d.bis = sz.bis;
-  } else {
-    d.von = val(f, '#sf-von') || d.von;
-    d.bis = val(f, '#sf-bis') || d.bis;
-  }
-}
-/* Fehlermeldung im Formular verschwindet bei der nächsten Eingabe */
-function fehlerWeg(f, key) {
-  const weg = e => {
-    if (e.target.closest('[data-x="spe"]')) return;
-    ui[key] = null;
-    const x = f.querySelector('.err');
-    if (x) x.remove();
-  };
-  f.addEventListener('click', weg, true);
-  f.addEventListener('input', weg, true);
-  f.addEventListener('change', weg, true);
-}
-
-/* Konflikt: Person ist zur gleichen Zeit schon eingeteilt */
-function konfliktPlan(k) {
-  const ich = S.user.benutzer_id;
-  const direkt = k.alte.filter(a => leitet(a.stand_id) || (a.benutzer_id === ich && a.status === 'vorgeschlagen'));
-  const rest = k.alte.filter(a => !direkt.includes(a));
-  const anfrage = rest.length === 1 && rest[0].benutzer_id === ich;
-  return { direkt, rest, moeglich: !rest.length || anfrage, anfrage };
-}
-function konfliktLoesen() {
-  const k = ui.konflikt,
-    p = konfliktPlan(k);
-  p.direkt.forEach(a => aktion('schicht_loeschen', { schicht_id: a.schicht_id }));
-  if (p.anfrage) k.schicht.ersetzt = p.rest[0].schicht_id;
-  aktion('schicht_speichern', { schicht: k.schicht });
-  ui[k.form] = null;
-  ui.konflikt = null;
-  ui.overlay = null;
+/* ---------- Schichten: je Markt und Tag ganz oder mit Zeitfenster; den Stand legt die Leitung fest ---------- */
+/* Tage eines Markts ab heute */
+const marktTage = mid => marktZeiten(mid).filter(x => x.datum >= today());
+/* Märkte mit kommenden Tagen, in der Reihenfolge der Veranstaltung */
+const kommendeMaerkte = () =>
+  MAERKTE()
+    .map(m => ({ m, tage: marktTage(m.markt_id) }))
+    .filter(x => x.tage.length)
+    .sort((a, b) => a.tage[0].datum.localeCompare(b.tage[0].datum));
+const schichtMarkt = s => s.markt_id || (stand(s.stand_id) || {}).markt_id;
+const meinEintrag = (mid, datum) =>
+  (D.schichten || []).find(s => s.benutzer_id === S.user.benutzer_id && schichtMarkt(s) === mid && s.datum === datum);
+const zeitText = s => (s.ganz ? '' : s.von + '–' + s.bis);
+/* Tag: „Heute“ oder Wochentag, darunter das Datum */
+const tagKopf = d => [d === today() ? 'Heute' : fmtDate(d).split(',')[0], fmtDate(d).split(' ')[1]];
+function schichtSenden(s) {
+  aktion('schicht_speichern', { schicht: s });
   render();
-  toast(p.anfrage ? 'Wechsel angefragt' : planLeitet(k.schicht.stand_id) ? 'Gespeichert' : 'Eingetragen · wartet auf Bestätigung');
 }
-OV.konflikt = {
-  titel: () => 'Schon eingeteilt',
+P.schichten = {
+  eltern: () => (ui.sm ? 'schichten' : null),
+  titel: () => (ui.sm ? (MAERKTE().find(m => m.markt_id === ui.sm) || {}).name || 'Markt' : 'Meine Schichten'),
+  open: data => {
+    if (data && data.zurueck) ui.sm = null;
+  },
   body: () => {
-    const k = ui.konflikt,
-      p = konfliktPlan(k);
-    return `<p style="margin:0"><b>${esc(k.name)}</b> ist zu dieser Zeit schon eingeteilt:</p>
-      ${k.alte.map(a => `<div class="belegt"><span><b>${esc(schichtKurz(a))}</b>${a.status !== 'geplant' ? ' · ' + (a.status === 'vorgeschlagen' ? 'Vorschlag' : 'offen') : ''}</span></div>`).join('')}
-      <p style="margin:0">Neu: ${esc(schichtKurz(k.schicht))}</p>
-      ${
-        p.moeglich
-          ? p.anfrage
-            ? '<p class="muted" style="margin:0">Die Standleitung muss den Wechsel bestätigen. Bis dahin gilt die alte Schicht.</p>'
+    if (!ui.sm) {
+      const l = kommendeMaerkte();
+      return l.length
+        ? l
+            .map(({ m, tage }) => {
+              const n = tage.filter(z => meinEintrag(m.markt_id, z.datum)).length;
+              return `<button class="mbtn" data-sm="${esc(m.markt_id)}"><b>${esc(m.name)}</b><span class="muted">${fmtDate(tage[0].datum)}${tage.length > 1 ? ' – ' + fmtDate(tage[tage.length - 1].datum) : ''}</span>${n ? `<span class="pill ok" style="align-self:flex-start">${n} ${n === 1 ? 'Tag' : 'Tage'}</span>` : ''}</button>`;
+            })
+            .join('')
+        : listeLeer('Kein Markt geplant');
+    }
+    return marktTage(ui.sm)
+      .map(z => {
+        const e = meinEintrag(ui.sm, z.datum);
+        return `<div class="tagkarte${e ? ' an' : ''}">
+        <button class="sorti" data-tg="${z.datum}" aria-pressed="${!!e}"><span><b>${tagKopf(z.datum)[0]}</b> <small class="muted">${tagKopf(z.datum)[1]} · ${z.von}–${z.bis}</small>${e && e.stand_id ? ` <span class="pill s">${esc(standName(e.stand_id))}</span>` : ''}</span><span class="schalter"></span></button>
+        ${
+          e
+            ? `<div class="seg mini"><button data-tz="${z.datum}|1" aria-pressed="${e.ganz}">Ganzer Tag</button><button data-tz="${z.datum}|0" aria-pressed="${!e.ganz}">Zeitfenster</button></div>
+          ${e.ganz ? '' : `<div class="formrow"><input type="time" step="900" data-tv="${z.datum}" value="${esc(e.von || z.von)}" aria-label="von"><input type="time" step="900" data-tb="${z.datum}" value="${esc(e.bis || z.bis)}" aria-label="bis"></div>`}`
             : ''
-          : `<p class="err" style="margin:0">Nur die Leitung von ${esc([...new Set(p.rest.map(a => standName(a.stand_id)))].join(', '))} kann diese Schicht ändern.</p>`
+        }</div>`;
+      })
+      .join('');
+  },
+  bind: root => {
+    root.querySelectorAll('[data-sm]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.sm = b.dataset.sm;
+        render();
+      })
+    );
+    const tag = d => marktTage(ui.sm).find(z => z.datum === d);
+    root.querySelectorAll('[data-tg]').forEach(b =>
+      b.addEventListener('click', () => {
+        const d = b.dataset.tg,
+          e = meinEintrag(ui.sm, d);
+        if (e) {
+          aktion('schicht_loeschen', { schicht_id: e.schicht_id });
+          return render();
+        }
+        const anderer = (D.schichten || []).find(s => s.benutzer_id === S.user.benutzer_id && s.datum === d && schichtMarkt(s) !== ui.sm);
+        if (anderer) return toast('Schon eingeteilt: ' + esc((MAERKTE().find(m => m.markt_id === schichtMarkt(anderer)) || {}).name || ''));
+        schichtSenden({ schicht_id: uid().replace(/-/g, '').slice(0, 10), markt_id: ui.sm, datum: d, ganz: true });
+      })
+    );
+    root.querySelectorAll('[data-tz]').forEach(b =>
+      b.addEventListener('click', () => {
+        const [d, g] = b.dataset.tz.split('|'),
+          e = meinEintrag(ui.sm, d),
+          z = tag(d);
+        schichtSenden({ schicht_id: e.schicht_id, markt_id: ui.sm, datum: d, ganz: g === '1', von: e.von || z.von, bis: e.bis || z.bis });
+      })
+    );
+    root.querySelectorAll('[data-tv], [data-tb]').forEach(i =>
+      i.addEventListener('change', () => {
+        const d = i.dataset.tv || i.dataset.tb,
+          e = meinEintrag(ui.sm, d),
+          von = val(root, `[data-tv="${d}"]`),
+          bis = val(root, `[data-tb="${d}"]`);
+        if (!von || !bis || toMin(bis) <= toMin(von)) return toast('Zeiten prüfen');
+        schichtSenden({ schicht_id: e.schicht_id, markt_id: ui.sm, datum: d, ganz: false, von, bis });
+      })
+    );
+  }
+};
+
+/* ---------- Personalplan: Tabelle über alle Markttage, wer am meisten da ist, steht oben ---------- */
+const planMaerkte = () =>
+  kommendeMaerkte().filter(
+    ({ m }) => kann('plan') && (R().stand === 'alle' || darfMarkt(m.markt_id) || STAENDE().some(x => x.markt_id === m.markt_id && leitet(x.stand_id)))
+  );
+const planKey = s => (s.benutzer_id ? 'b:' + s.benutzer_id : 'p:' + s.name);
+P.plan = {
+  eltern: () => (ui.planVon ? ui.planVon : null),
+  titel: 'Personalplan',
+  open: data => {
+    const l = planMaerkte();
+    ui.planVon = data && data.markt_id ? 'maerkte' : data && data.zurueck ? ui.planVon : null;
+    if (data && data.markt_id) ui.pm = data.markt_id;
+    if (!l.some(x => x.m.markt_id === ui.pm)) ui.pm = (l.find(x => x.m.markt_id === (stand() || {}).markt_id) || l[0] || { m: {} }).m.markt_id;
+  },
+  body: () => {
+    const l = planMaerkte();
+    if (!ui.pm) return listeLeer('Kein Markt geplant');
+    const tage = marktTage(ui.pm);
+    const eintraege = (D.schichten || []).filter(s => schichtMarkt(s) === ui.pm && tage.some(z => z.datum === s.datum));
+    const zeilen = {};
+    eintraege.forEach(s => {
+      const k = planKey(s);
+      (zeilen[k] = zeilen[k] || { name: s.name, benutzer_id: s.benutzer_id, tage: {} }).tage[s.datum] = s;
+    });
+    const reihen = Object.entries(zeilen).sort(
+      (a, b) => Object.keys(b[1].tage).length - Object.keys(a[1].tage).length || a[1].name.localeCompare(b[1].name)
+    );
+    const zelle = (k, r, z) => {
+      const s = r.tage[z.datum];
+      return `<td><button class="pz${s ? (s.ganz ? ' ganz' : ' teil') : ''}" data-pz="${esc(k)}|${z.datum}">${
+        s
+          ? `<b>${esc(r.name)}</b>${s.ganz ? '' : `<small>${zeitText(s)}</small>`}${s.stand_id ? `<small>${esc(standName(s.stand_id))}</small>` : ''}`
+          : ''
+      }</button></td>`;
+    };
+    return `${l.length > 1 ? `<div class="chips daytabs">${l.map(({ m }) => `<button class="chip" data-pm="${esc(m.markt_id)}" aria-pressed="${m.markt_id === ui.pm}">${esc(m.name)}</button>`).join('')}</div>` : ''}
+      <div class="ptab"><table><thead><tr>${tage.map(z => `<th>${tagKopf(z.datum)[0]}<small>${tagKopf(z.datum)[1]}</small></th>`).join('')}</tr></thead>
+        <tbody>${reihen.map(([k, r]) => `<tr>${tage.map(z => zelle(k, r, z)).join('')}</tr>`).join('')}
+        <tr class="padd">${tage.map(z => `<td><button class="pz plus" data-padd="${z.datum}" aria-label="Person hinzufügen">${I.plus}</button></td>`).join('')}</tr></tbody></table></div>`;
+  },
+  bind: root => {
+    root.querySelectorAll('[data-pm]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.pm = b.dataset.pm;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-pz]').forEach(b =>
+      b.addEventListener('click', () => {
+        const [k, datum] = b.dataset.pz.split(/\|(?=[^|]*$)/);
+        go('planzelle', { k, datum });
+      })
+    );
+    root.querySelectorAll('[data-padd]').forEach(b => b.addEventListener('click', () => go('planperson', { datum: b.dataset.padd })));
+  }
+};
+/* Eintrag im Personalplan: ganzer Tag oder Zeitfenster, Stand zuordnen, entfernen */
+OV.planzelle = {
+  open: ({ k, datum }) => {
+    const s = (D.schichten || []).find(x => schichtMarkt(x) === ui.pm && x.datum === datum && planKey(x) === k);
+    const z = marktTage(ui.pm).find(x => x.datum === datum) || { von: '10:00', bis: '20:00' };
+    ui.pzf = s
+      ? Object.assign({}, s, { von: s.von || z.von, bis: s.bis || z.bis })
+      : { datum, ganz: true, von: z.von, bis: z.bis, stand_id: '', benutzer_id: k.startsWith('b:') ? k.slice(2) : '', name: k.slice(2), neu: true };
+  },
+  titel: () => (ui.pzf.benutzer_id ? personName(ui.pzf.benutzer_id) || ui.pzf.name : ui.pzf.name) + ' · ' + tagText(ui.pzf.datum),
+  body: () => {
+    const f = ui.pzf,
+      staende = STAENDE().filter(x => x.markt_id === ui.pm);
+    return `<div class="seg" id="pzz"><button data-g="1" aria-pressed="${f.ganz}">Ganzer Tag</button><button data-g="0" aria-pressed="${!f.ganz}">Zeitfenster</button></div>
+      ${f.ganz ? '' : `<div class="formrow"><input type="time" step="900" id="pz-v" value="${esc(f.von)}" aria-label="von"><input type="time" step="900" id="pz-b" value="${esc(f.bis)}" aria-label="bis"></div>`}
+      ${
+        staende.length > 1
+          ? `<div class="field"><label>Stand</label><div class="chips wrap" id="pzs">${[['', 'offen']]
+              .concat(staende.map(x => [x.stand_id, x.name]))
+              .map(([id, n]) => `<button class="chip" data-s="${esc(id)}" aria-pressed="${(f.stand_id || '') === id}">${esc(n)}</button>`)
+              .join('')}</div></div>`
+          : ''
       }`;
   },
-  footer: () => {
-    const p = konfliktPlan(ui.konflikt);
-    return `<button class="btn ghost" data-close>Abbrechen</button>${p.moeglich ? `<button class="btn" style="flex:1" data-x="ok">${p.anfrage ? 'Wechsel anfragen' : 'Alte verwerfen, neue übernehmen'}</button>` : ''}`;
-  },
+  footer: () =>
+    `${ui.pzf.neu ? '<button class="btn ghost" data-close>Abbrechen</button>' : '<button class="btn ghost danger-t" data-x="del">Entfernen</button>'}<button class="btn" style="flex:1" data-x="ok">Speichern</button>`,
   bind: root => {
-    const b = root.querySelector('[data-x="ok"]');
-    if (b) b.addEventListener('click', konfliktLoesen);
+    const f = ui.pzf;
+    const lesen = () => {
+      if (!f.ganz) {
+        f.von = val(root, '#pz-v') || f.von;
+        f.bis = val(root, '#pz-b') || f.bis;
+      }
+    };
+    root.querySelectorAll('#pzz [data-g]').forEach(b =>
+      b.addEventListener('click', () => {
+        lesen();
+        f.ganz = b.dataset.g === '1';
+        render();
+      })
+    );
+    root.querySelectorAll('#pzs [data-s]').forEach(b =>
+      b.addEventListener('click', () => {
+        lesen();
+        f.stand_id = b.dataset.s;
+        render();
+      })
+    );
+    const del = root.querySelector('[data-x="del"]');
+    if (del)
+      del.addEventListener('click', () => {
+        aktion('schicht_loeschen', { schicht_id: f.schicht_id });
+        closeOverlay();
+      });
+    root.querySelector('[data-x="ok"]').addEventListener('click', () => {
+      lesen();
+      if (!f.ganz && (!f.von || !f.bis || toMin(f.bis) <= toMin(f.von))) return toast('Zeiten prüfen');
+      aktion('schicht_speichern', {
+        schicht: {
+          schicht_id: f.schicht_id || uid().replace(/-/g, '').slice(0, 10),
+          markt_id: ui.pm,
+          stand_id: f.stand_id || '',
+          datum: f.datum,
+          ganz: f.ganz,
+          von: f.von,
+          bis: f.bis,
+          benutzer_id: f.benutzer_id || '',
+          platzhalter: f.benutzer_id ? '' : f.name
+        }
+      });
+      closeOverlay();
+    });
   }
 };
-P.plan = {
-  stand: false,
-  eltern: () => (ui.planStand ? 'struktur' : null),
-  titel: () => (planLeitet(planSid()) ? 'Personalplan' : 'Schichtplan') + (ui.planStand ? ' · ' + standName(ui.planStand) : ''),
-  open: data => {
-    if (!(data && data.zurueck)) ui.planStand = (data && data.stand_id) || null;
-    if (!planSid() || !stand(planSid())) {
-      ui.planStand = null;
-    }
-    const tage = planTage();
-    if (!ui.planTag || !tage.includes(ui.planTag)) ui.planTag = tage[0] || today();
-    ui.planForm = data && data.benutzer_id ? { benutzer_id: data.benutzer_id, modus: 'b' } : null;
-    ui.planFehler = null;
-    ui.planKopie = null;
+/* Person hinzufügen: Antippen trägt sofort für den ganzen Tag ein, die Liste bleibt offen */
+OV.planperson = {
+  open: ({ datum }) => {
+    ui.ppd = datum;
   },
-  get form() {
-    return !!ui.planForm;
-  },
+  titel: () => 'Hinzufügen · ' + tagText(ui.ppd),
   body: () => {
-    if (!planSid()) return listeLeer('Erst einen Stand wählen');
-    const st = stand(planSid()),
-      l = planLeitet(planSid()),
-      tage = planTage(),
-      tag = ui.planTag;
-    const sz = (st.standzeiten || []).find(z => z.datum === tag);
-    const liste = (D.schichten || [])
-      .filter(s => s.stand_id === planSid() && s.datum === tag && (l || s.status !== 'abgelehnt'))
-      .sort((a, b) => a.von.localeCompare(b.von) || a.aufgabe.localeCompare(b.aufgabe));
-    let a = sz ? toMin(sz.von) : 10 * 60,
-      e = sz ? toMin(sz.bis) : 20 * 60;
-    liste.forEach(s => {
-      a = Math.min(a, toMin(s.von));
-      e = Math.max(e, toMin(s.bis));
-    });
-    a = Math.floor(a / 60) * 60;
-    e = Math.ceil(e / 60) * 60;
-    const span = Math.max(60, e - a),
-      pct = m => (((m - a) / span) * 100).toFixed(2) + '%';
-    const stunden = [];
-    for (let h = a / 60; h * 60 <= e; h += span > 600 ? 2 : 1) stunden.push(h);
-    const nowLine = tag === today() && nowMin() >= a && nowMin() <= e ? `<span class="now" style="left:${pct(nowMin())}"></span>` : '';
-    const zeile = s => {
-      const mein = s.benutzer_id === S.user.benutzer_id;
-      const offen = ui.planForm && ui.planForm.schicht_id === s.schicht_id;
-      return `<div class="srow${s.status !== 'geplant' ? ' offen' : ''}${mein ? ' mein' : ''}${offen ? ' sel' : ''}"${l || (mein && s.status === 'vorgeschlagen') ? ` data-sed="${esc(s.schicht_id)}" role="button" tabindex="0"` : ''}>
-        <div class="sl"><b>${esc(s.name)}${s.platzhalter ? ' <span class="pill q">Platzhalter</span>' : ''}${wartet(s.schicht_id) ? ' <span class="spin sm"></span>' : ''}</b>
-          <small>${esc(s.aufgabe)} · ${s.von}–${s.bis}${statusText(s) ? ' · ' + statusText(s) : ''}</small></div>
-        <div class="track"><span class="blk" style="left:${pct(toMin(s.von))};width:calc(${pct(toMin(s.bis))} - ${pct(toMin(s.von))});background:${aufgabeFarbe(s.aufgabe)}"></span>${nowLine}</div>
-        ${l && (s.status === 'vorgeschlagen' || s.status === 'verknuepfung') ? `<div class="acts"><button class="btn sm" data-ok="${esc(s.schicht_id)}|${s.status}">${s.status === 'vorgeschlagen' ? 'Bestätigen' : 'Zuordnen'}</button><button class="btn ghost sm" data-no="${esc(s.schicht_id)}|${s.status}">${s.status === 'vorgeschlagen' ? 'Ablehnen' : 'Trennen'}</button></div>` : ''}
-      </div>${offen ? schichtForm() : ''}`;
-    };
-    const neuOffen = ui.planForm && !ui.planForm.schicht_id;
-    // Abdeckung je Aufgabe: rot = Standzeit ohne Einteilung
-    const aufgaben = [...new Set(liste.map(s => s.aufgabe))]
-      .filter(x => x !== EGAL)
-      .sort((x, y) => (D.aufgaben || []).indexOf(x) - (D.aufgaben || []).indexOf(y));
-    const gesamt = sz
-      ? luecken(
-          liste.filter(s => s.status === 'geplant'),
-          sz
+    const m = MAERKTE().find(x => x.markt_id === ui.pm) || {};
+    const da = new Set((D.schichten || []).filter(s => schichtMarkt(s) === ui.pm && s.datum === ui.ppd).map(s => s.benutzer_id));
+    const personen = (D.personen || [])
+      .filter(p => !m.gruppe_id || !p.gruppe_id || p.gruppe_id === m.gruppe_id)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="menu">
+      <div class="item pph"><span class="ic">${I.user}</span><input id="pp-p" placeholder="Platzhalter" aria-label="Platzhalter" autocapitalize="words" enterkeyhint="done"><button class="mini-btn" data-pp aria-label="Platzhalter eintragen">${I.plus}</button></div>
+      ${personen
+        .map(p =>
+          da.has(p.benutzer_id)
+            ? `<button class="item drin" disabled><span class="ic">${I.check}</span><span>${esc(p.name)}</span></button>`
+            : `<button class="item" data-pb="${esc(p.benutzer_id)}"><span class="ic">${I.user}</span><span>${esc(p.name)}</span></button>`
         )
-      : [];
-    const abdeckung =
-      l && sz && liste.length
-        ? `<div class="abdeckung"><div class="scale">${stunden.map(h => `<span style="left:${pct(h * 60)}">${h}</span>`).join('')}</div>
-      ${aufgaben
-        .map(
-          x =>
-            `<div class="brow"><span>${esc(x)}</span><div class="track"><span class="luecke" style="left:${pct(toMin(sz.von))};width:calc(${pct(toMin(sz.bis))} - ${pct(toMin(sz.von))})"></span>${liste
-              .filter(s => s.aufgabe === x)
-              .map(
-                s =>
-                  `<span class="blk${s.status !== 'geplant' ? ' vor' : ''}" style="left:${pct(toMin(s.von))};width:calc(${pct(toMin(s.bis))} - ${pct(toMin(s.von))});background:${aufgabeFarbe(s.aufgabe)}"></span>`
-              )
-              .join('')}${nowLine}</div></div>`
-        )
-        .join('')}
-      ${gesamt.length ? `<p class="lueckentext">Niemand eingeteilt: ${gesamt.map(g => g[0] + '–' + g[1]).join(', ')}</p>` : ''}</div>`
-        : '';
-    const kopie = ui.planKopie
-      ? `<div class="card sform kform"><b>${tagText(tag)} kopieren nach</b><div class="chips wrap" id="pk-t">${
-          tage
-            .filter(t => t !== tag && t >= today())
-            .map(t => `<button class="chip" data-kt="${t}" aria-pressed="${ui.planKopie.nach === t}">${tagText(t)}</button>`)
-            .join('') || '<span class="muted">Kein weiterer Tag</span>'
-        }</div>
-      <div class="acts"><button class="btn ghost sm" data-x="kabbr">Abbrechen</button><button class="btn sm" style="margin-left:auto" data-x="kok" ${ui.planKopie.nach ? '' : 'disabled'}>Kopieren</button></div></div>`
-      : '';
-    return `${l && kann('einladen') ? `<div class="pknoepfe"><button class="btn ghost" data-nav data-peinl>${I.user}<span>Person einladen</span></button></div>` : ''}
-      ${tage.length > 1 ? `<div class="chips daytabs">${tage.map(t => `<button class="chip" data-tag="${t}" aria-pressed="${t === tag}">${tagText(t)}</button>`).join('')}</div>` : ''}
-      <p class="muted" style="margin:0">${fmtDate(tag)}${sz ? ' · Stand ' + sz.von + '–' + sz.bis : ''}</p>
-      ${kopie}${abdeckung}
-      ${neuOffen ? schichtForm() : ''}
-      ${liste.length ? `<div class="scale">${stunden.map(h => `<span style="left:${pct(h * 60)}">${h}</span>`).join('')}</div>${liste.map(zeile).join('')}` : listeLeer('Noch niemand eingeteilt')}`;
+        .join('')}</div>`;
   },
-  leiste: () =>
-    ui.planForm || ui.planKopie || !planSid()
-      ? ''
-      : `${planLeitet(planSid()) && (D.schichten || []).some(s => s.stand_id === planSid() && s.datum === ui.planTag && s.status === 'geplant') ? '<button class="btn ghost" data-kopie>Tag kopieren</button>' : ''}<button class="btn" data-neu>${planLeitet(planSid()) ? 'Schicht hinzufügen' : 'Mich eintragen'}</button>`,
   bind: root => {
-    root.querySelectorAll('[data-tag]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.planTag = b.dataset.tag;
-        ui.planForm = null;
-        ui.planKopie = null;
-        render();
-      })
-    );
-    const pe = root.querySelector('[data-peinl]');
-    if (pe) pe.addEventListener('click', () => go('einladen'));
-    const kb = root.querySelector('[data-kopie]');
-    if (kb)
-      kb.addEventListener('click', () => {
-        ui.planKopie = { nach: '' };
-        render();
+    const eintragen = (id, name) =>
+      aktion('schicht_speichern', {
+        schicht: {
+          schicht_id: uid().replace(/-/g, '').slice(0, 10),
+          markt_id: ui.pm,
+          datum: ui.ppd,
+          ganz: true,
+          benutzer_id: id,
+          platzhalter: id ? '' : name
+        }
       });
-    root.querySelectorAll('[data-kt]').forEach(b =>
+    root.querySelectorAll('[data-pb]').forEach(b =>
       b.addEventListener('click', () => {
-        ui.planKopie.nach = b.dataset.kt;
+        eintragen(b.dataset.pb, '');
         render();
       })
     );
-    const ka = root.querySelector('[data-x="kabbr"]');
-    if (ka)
-      ka.addEventListener('click', () => {
-        ui.planKopie = null;
-        render();
-      });
-    const ko = root.querySelector('[data-x="kok"]');
-    if (ko)
-      ko.addEventListener('click', () =>
-        tue(ko, async () => {
-          const nach = ui.planKopie.nach;
-          const r = await call({ aktion: 'plan_kopieren', stand_id: planSid(), von_datum: ui.planTag, nach_datum: nach }, true);
-          if (!r.ok) return;
-          ui.planKopie = null;
-          ui.planTag = nach;
-          toast(r.anzahl + ' Schichten kopiert' + (r.uebersprungen ? ' · ' + r.uebersprungen + ' schon eingeteilt' : ''));
-          await sync();
-          render();
-        })
-      );
-    const neu = root.querySelector('[data-neu]');
-    if (neu)
-      neu.addEventListener('click', () => {
-        ui.planForm = { modus: 'b' };
-        ui.planFehler = null;
-        render();
-        root = app.querySelector('.page');
-        const pb = app.querySelector('#pb');
-        if (pb) pb.scrollTop = 0;
-      });
-    root.querySelectorAll('[data-sed]').forEach(b =>
-      b.addEventListener('click', e => {
-        if (e.target.closest('button')) return;
-        const s = D.schichten.find(x => x.schicht_id === b.dataset.sed);
-        ui.planForm = ui.planForm && ui.planForm.schicht_id === s.schicht_id ? null : Object.assign({ modus: s.platzhalter ? 'p' : 'b' }, s);
-        ui.planFehler = null;
-        render();
-      })
-    );
-    root.querySelectorAll('[data-ok],[data-no]').forEach(b =>
-      b.addEventListener('click', () => {
-        const ja = !!b.dataset.ok,
-          [id, st] = (b.dataset.ok || b.dataset.no).split('|');
-        const s = D.schichten.find(x => x.schicht_id === id);
-        if (ja && s && ueberschneidung(s.benutzer_id, s.datum, s.von, s.bis, [s.schicht_id, s.ersetzt], s.stand_id))
-          return toast(esc(s.name) + ' ist zu dieser Zeit schon eingeteilt');
-        aktion('hinweis_aktion', { typ: st === 'vorgeschlagen' ? 'schicht' : 'verknuepfung', id, aktion2: ja ? 'ja' : 'nein' });
-        render();
-      })
-    );
-    const f = root.querySelector('.sform:not(.kform)');
-    if (f) bindSchichtForm(f);
+    const platzhalter = () => {
+      const name = val(root, '#pp-p').replace(/\s+/g, ' ');
+      if (name.length < 2) return toast('Name fehlt');
+      eintragen('', name);
+      toast(name + ' eingetragen');
+      render();
+      const f = app.querySelector('#pp-p');
+      if (f) f.focus();
+    };
+    root.querySelector('[data-pp]').addEventListener('click', platzhalter);
+    root.querySelector('#pp-p').addEventListener('keydown', e => {
+      if (e.key === 'Enter') platzhalter();
+    });
   }
 };
-function schichtForm() {
-  const d = ui.planForm,
-    l = planLeitet(planSid()),
-    st = stand(planSid());
-  // Neue Schicht: auch an weiteren Ständen desselben Markts (die Person wechselt selbst)
-  const weitere = l && !d.schicht_id ? STAENDE().filter(x => x.markt_id === st.markt_id && x.stand_id !== st.stand_id && planLeitet(x.stand_id)) : [];
-  const sz = (st.standzeiten || []).find(z => z.datum === ui.planTag) || { von: '10:00', bis: '14:00' };
-  const tagSchichten = (D.schichten || []).filter(s => s.datum === ui.planTag && s.status !== 'abgelehnt' && s.schicht_id !== d.schicht_id);
-  const gid = (marktVon(st) || {}).gruppe_id;
-  const personen = (D.personen || [])
-    .filter(p => !gid || !p.gruppe_id || p.gruppe_id === gid)
-    .map(p => {
-      const x = tagSchichten.filter(s => s.benutzer_id === p.benutzer_id);
-      return [
-        p.benutzer_id,
-        p.name +
-          (x.length
-            ? ' · eingeteilt ' + x.map(s => s.von + '–' + s.bis + (s.stand_id !== planSid() ? ' ' + standName(s.stand_id) : '')).join(', ')
-            : '')
-      ];
-    });
-  const aufg = (D.aufgaben || []).filter(a => a !== 'Standleitung' || (l && d.modus !== 'p')).concat(d.aufgabe === EGAL ? [EGAL] : []);
-  return `<div class="sform card">
-    <b>${d.schicht_id ? 'Schicht ändern' : l ? 'Neue Schicht' : 'Mich eintragen'} · ${tagText(ui.planTag)}</b>
-    ${
-      l
-        ? `<div class="seg" id="sf-m"><button data-m="b" aria-pressed="${d.modus !== 'p'}">Person</button><button data-m="p" aria-pressed="${d.modus === 'p'}">Platzhalter</button></div>
-      ${
-        d.modus !== 'p'
-          ? `<div class="field"><select id="sf-b" aria-label="Person">${optionen(personen, d.benutzer_id || S.user.benutzer_id)}</select></div>`
-          : `<div class="field"><input id="sf-p" placeholder="Name" value="${esc(d.platzhalter && d.name ? d.name : '')}" aria-label="Platzhalter"></div>`
-      }`
-        : ''
-    }
-    ${zeitFeld(d, sz)}
-    <div class="field"><label>Aufgabe</label><div class="chips wrap" id="sf-a">${aufg.map(a => `<button class="chip" data-a="${esc(a)}" aria-pressed="${(d.aufgabe || aufg.find(x => x !== 'Standleitung')) === a}">${esc(a)}</button>`).join('')}</div></div>
-    ${weitere.length && d.modus !== 'p' ? `<div class="field"><label>Auch an</label><div class="chips wrap" id="sf-w">${weitere.map(x => `<button class="chip" data-w="${esc(x.stand_id)}" aria-pressed="${(d.weitere || []).includes(x.stand_id)}">${esc(x.name)}</button>`).join('')}</div></div>` : ''}
-    ${ui.planFehler ? `<p class="err">${esc(ui.planFehler)}</p>` : ''}
-    <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.schicht_id ? `<button class="btn ghost sm danger-t" data-x="del">Löschen</button>` : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">${l ? 'Speichern' : d.schicht_id ? 'Ändern' : 'Vorschlagen'}</button></div></div>`;
-}
-function bindSchichtForm(f) {
-  const d = ui.planForm;
-  const st = stand(planSid()),
-    sz = (st.standzeiten || []).find(z => z.datum === ui.planTag) || { von: '10:00', bis: '14:00' };
-  fehlerWeg(f, 'planFehler');
-  f.querySelectorAll('#sf-z [data-z]').forEach(b =>
-    b.addEventListener('click', () => {
-      erfassen();
-      d.ganz = b.dataset.z === '1';
-      render();
-    })
-  );
-  const erfassen = () => {
-    zeitLesen(f, d, sz);
-    const a = f.querySelector('#sf-a [aria-pressed="true"]');
-    if (a) d.aufgabe = a.dataset.a;
-    if (f.querySelector('#sf-b')) d.benutzer_id = val(f, '#sf-b');
-    if (f.querySelector('#sf-p')) d.name = val(f, '#sf-p');
-  };
-  f.querySelectorAll('#sf-m button').forEach(b =>
-    b.addEventListener('click', () => {
-      erfassen();
-      d.modus = b.dataset.m;
-      render();
-    })
-  );
-  f.querySelectorAll('#sf-a button').forEach(b =>
-    b.addEventListener('click', () => {
-      f.querySelectorAll('#sf-a button').forEach(x => x.setAttribute('aria-pressed', x === b));
-    })
-  );
-  f.querySelectorAll('#sf-w [data-w]').forEach(b =>
-    b.addEventListener('click', () => {
-      const w = (d.weitere = d.weitere || []),
-        i = w.indexOf(b.dataset.w);
-      if (i >= 0) w.splice(i, 1);
-      else w.push(b.dataset.w);
-      b.setAttribute('aria-pressed', i < 0);
-    })
-  );
-  f.querySelector('[data-x="abbr"]').addEventListener('click', () => {
-    ui.planForm = null;
-    ui.planFehler = null;
-    render();
-  });
-  const del = f.querySelector('[data-x="del"]');
-  if (del)
-    del.addEventListener('click', () => {
-      aktion('schicht_loeschen', { schicht_id: d.schicht_id });
-      ui.planForm = null;
-      render();
-      toast('Gelöscht');
-    });
-  f.querySelector('[data-x="spe"]').addEventListener('click', () => {
-    erfassen();
-    const l = planLeitet(planSid());
-    const schicht = {
-      schicht_id: d.schicht_id || uid().replace(/-/g, '').slice(0, 10),
-      stand_id: planSid(),
-      datum: ui.planTag,
-      von: d.von,
-      bis: d.bis,
-      aufgabe: d.aufgabe
-    };
-    if (!l) schicht.benutzer_id = S.user.benutzer_id;
-    else if (d.modus === 'p') {
-      schicht.platzhalter = (d.name || '').replace(/\s+/g, ' ');
-      schicht.benutzer_id = '';
-    } else {
-      schicht.benutzer_id = d.benutzer_id;
-      if (!d.schicht_id && (d.weitere || []).length) schicht.staende = [planSid()].concat(d.weitere);
-    }
-    const fehler =
-      !schicht.von || !schicht.bis || toMin(schicht.bis) <= toMin(schicht.von)
-        ? 'Zeiten prüfen.'
-        : !schicht.aufgabe
-          ? 'Aufgabe wählen.'
-          : l && d.modus === 'p' && schicht.platzhalter.length < 2
-            ? 'Name fehlt.'
-            : '';
-    if (fehler) {
-      ui.planFehler = fehler;
-      return render();
-    }
-    const person = (D.personen || []).find(p => p.benutzer_id === schicht.benutzer_id);
-    if (schicht.aufgabe === 'Standleitung' && (d.modus === 'p' || !person || !person.leitung)) {
-      ui.rollePerson = d.modus === 'p' ? null : person;
-      return go('rolle');
-    }
-    const alte = ueberschneidungen(schicht.benutzer_id, schicht.datum, schicht.von, schicht.bis, schicht.schicht_id, schicht.stand_id);
-    if (alte.length) {
-      ui.konflikt = { schicht, alte, name: person ? person.name : S.user.name, form: 'planForm' };
-      return go('konflikt');
-    }
-    aktion('schicht_speichern', { schicht });
-    ui.planForm = null;
-    ui.planFehler = null;
-    render();
-    toast(l ? 'Gespeichert' : 'Vorgeschlagen');
-  });
-}
 
 /* ---------- Zu bestätigen ---------- */
 const HINWEIS_KNOEPFE = {
   bon: ['Bestätigen', 'Stornieren'],
   ausverkauft: ['Bleibt aus', 'Wieder da'],
-  schicht: ['Bestätigen', 'Ablehnen'],
-  verknuepfung: ['Zuordnen', 'Trennen'],
   produkt: ['Freigeben', 'Ablehnen'],
   rueckmeldung: ['Erledigt', 'In Arbeit'],
   verantwortung: ['Annehmen', 'Ablehnen'],
   aenderung: ['Übernehmen', 'Ablehnen'],
-  produktaenderung: ['Übernehmen', 'Ablehnen'],
-  schichtloeschen: ['Löschen', 'Behalten']
+  produktaenderung: ['Übernehmen', 'Ablehnen']
 };
 const HINWEIS_TITEL = {
   verantwortung: 'Verantwortung',
-  schichtloeschen: 'Schicht löschen',
-  schicht: 'Schichten',
-  verknuepfung: 'Platzhalter zuordnen',
   aenderung: 'Änderungsvorschläge',
   produktaenderung: 'Produktänderungen',
   bon: 'Umsätze außerhalb der Regeln',
@@ -880,7 +467,8 @@ P.hinweise = {
         : '')
     );
   },
-  leiste: () => (darfSchreiben() ? '<button class="btn ghost wide" data-go="rundschreiben">Nachricht schreiben</button>' : ''),
+  leiste: () =>
+    `${darfSchreiben() ? '<button class="btn ghost" style="flex:1" data-go="rundschreiben">Nachricht schreiben</button>' : ''}<button class="btn ghost" style="flex:1" data-go="feedback">Rückmeldung schreiben</button>`,
   bind: root => {
     root.querySelectorAll('[data-fr]').forEach(b =>
       b.addEventListener('click', () => {
@@ -948,7 +536,7 @@ P.hinweise = {
 /* ---------- Nachricht schreiben: Admins an alle, Verantwortliche an ihre Leute ---------- */
 P.rundschreiben = {
   form: true,
-  eltern: 'hinweise',
+  eltern: () => (modern() && ui.lzQ && ui.lzQ.seite === 'rundschreiben' ? lzZurueck('rundschreiben') : 'hinweise'),
   verwerfen: () => {
     ui.rs = null;
   },
@@ -1125,7 +713,7 @@ P.checkliste = {
     return !!ui.ckForm;
   },
   eltern: () => ui.ck && ui.ck.eltern,
-  titel: () => 'Checkliste · ' + zielName(checkZiel()),
+  titel: () => 'Aufgabenliste · ' + zielName(checkZiel()),
   open: data => {
     if (data && data.art) ui.ck = data;
     else if (!(data && data.zurueck)) ui.ck = { art: 'stand', ref: S.stand_id };
@@ -1146,10 +734,10 @@ P.checkliste = {
       <div class="ckt"${darf ? ` data-ced="${esc(c.punkt_id)}" role="button" tabindex="0"` : ''}><b>${esc(c.text)}</b><small>${[c.zustaendig && c.zustaendig + (c.platzhalter ? ' (Platzhalter)' : ''), c.faellig && 'bis ' + fmtDate(c.faellig), c.erledigt && c.erledigt_von && '✓ ' + c.erledigt_von].filter(Boolean).map(esc).join(' · ')}</small></div></div>`;
     return `${l.length ? `<div class="prog"><span style="width:${(((l.length - offen) / l.length) * 100).toFixed(0)}%"></span></div><p class="muted" style="margin:0">${l.length - offen} von ${l.length} erledigt</p>` : ''}
       ${ui.ckForm && !ui.ckForm.punkt_id ? punktForm() : ''}
-      ${l.map(zeile).join('') || listeLeer('Noch keine Punkte')}
+      ${l.map(zeile).join('') || listeLeer('Noch keine Aufgaben')}
       ${darf ? `<div class="acts" style="margin-top:6px"><select id="ck-v" aria-label="Vorlage">${optionen([['', 'Vorlage anwenden …']].concat((D.vorlagen || []).map(v => [v.vorlage_id, v.name + (v.typ === 'global' ? ' · global' : '')])), '')}</select><button class="mini-btn" data-go="vorlagen">Vorlagen</button></div>` : '<p class="muted">Ändern dürfen nur die Verantwortlichen.</p>'}`;
   },
-  leiste: () => (darfCheck(checkZiel()) && !ui.ckForm ? '<button class="btn wide" data-neu>Punkt hinzufügen</button>' : ''),
+  leiste: () => (darfCheck(checkZiel()) && !ui.ckForm ? '<button class="btn wide" data-neu>Aufgabe hinzufügen</button>' : ''),
   bind: root => {
     const z = checkZiel();
     const n = root.querySelector('[data-neu]');
@@ -1180,7 +768,7 @@ P.checkliste = {
         tue(v, async () => {
           const r = await call({ aktion: 'vorlage_anwenden', art: z.art, ref_id: z.ref, vorlage_id: id }, true);
           if (r.ok) {
-            toast(r.anzahl + ' Punkte übernommen');
+            toast(r.anzahl + ' Aufgaben übernommen');
             await sync();
             render();
           }
@@ -1189,6 +777,37 @@ P.checkliste = {
     const f = root.querySelector('.pform');
     if (f) bindPunktForm(f, z);
   }
+};
+/* Markt einer Aufgabenliste: Tage im Kalender markieren, Abstand zum Beginn */
+const ckMarkt = z => (z.art === 'markt' ? z.ref : (stand(z.ref) || {}).markt_id);
+const tageZwischen = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+function abstandText(datum, mid) {
+  const t = marktZeiten(mid);
+  if (!datum || !t.length) return '';
+  const n = tageZwischen(datum, t[0].datum);
+  return n > 0 ? n + (n === 1 ? ' Tag' : ' Tage') + ' vor Beginn' : t.some(x => x.datum === datum) ? 'Markttag' : n < 0 ? 'nach Beginn' : '';
+}
+/* Monatskalender: Markttage grün, gewählter Tag blau */
+function kalHtml(monat, sel, mid) {
+  const tage = new Set(marktZeiten(mid).map(z => z.datum));
+  const erster = new Date(monat + '-01T12:00:00'),
+    vor = (erster.getDay() + 6) % 7,
+    n = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
+  const zellen = [];
+  for (let i = 0; i < vor; i++) zellen.push('<span></span>');
+  for (let i = 1; i <= n; i++) {
+    const d = monat + '-' + String(i).padStart(2, '0');
+    const k = [tage.has(d) && 'markt', d === sel && 'sel', d === today() && 'heute', d < today() && 'vorbei'].filter(Boolean).join(' ');
+    zellen.push(`<button type="button" class="${k}" data-kd="${d}">${i}</button>`);
+  }
+  return `<div class="kal"><div class="kalkopf"><button type="button" class="mini-btn" data-km="-1" aria-label="Voriger Monat">‹</button><b>${erster.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b><button type="button" class="mini-btn" data-km="1" aria-label="Nächster Monat">›</button></div>
+    <div class="kalgrid">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(t => `<small>${t}</small>`).join('')}${zellen.join('')}</div>
+    <button type="button" class="mini-btn" data-kd="">Ohne Datum</button></div>`;
+}
+const plusMonat = (m, n) => {
+  const d = new Date(m + '-15T12:00:00');
+  d.setMonth(d.getMonth() + n);
+  return d.toLocaleDateString('sv-SE').slice(0, 7);
 };
 function punktForm() {
   const d = ui.ckForm,
@@ -1202,14 +821,14 @@ function punktForm() {
         ? `<div class="field"><select id="pk-b" aria-label="Zuständig">${optionen([['', 'niemand']].concat(pers.map(p => [p.benutzer_id, p.name])), d.zustaendig_id || '')}</select></div>`
         : `<div class="field"><input id="pk-p" value="${esc(d.platzhalter || '')}" placeholder="Name" aria-label="Platzhalter"></div>`
     }
-    <div class="field"><label for="pk-f">Erledigen bis</label><input type="date" id="pk-f" value="${esc(d.faellig || '')}"></div>
+    <div class="field"><label>Erledigen bis</label><button type="button" class="kalfeld" data-kal aria-expanded="${!!d.kal}">${d.faellig ? `<b>${fmtDate(d.faellig)}</b> <small class="muted">${abstandText(d.faellig, ckMarkt(checkZiel()))}</small>` : '<span class="muted">ohne Datum</span>'}</button></div>
+    ${d.kal ? kalHtml(d.kal, d.faellig, ckMarkt(checkZiel())) : ''}
     <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.punkt_id ? '<button class="btn ghost sm danger-t" data-x="del">Löschen</button>' : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">Speichern</button></div></div>`;
 }
 function bindPunktForm(f, z) {
   const d = ui.ckForm;
   const erfassen = () => {
     d.text = val(f, '#pk-t');
-    d.faellig = val(f, '#pk-f');
     if (f.querySelector('#pk-b')) {
       d.zustaendig_id = val(f, '#pk-b');
       d.platzhalter = '';
@@ -1219,6 +838,27 @@ function bindPunktForm(f, z) {
       d.zustaendig_id = '';
     }
   };
+  f.querySelector('[data-kal]').addEventListener('click', () => {
+    erfassen();
+    const t = marktZeiten(ckMarkt(z));
+    d.kal = d.kal ? null : (d.faellig || (t[0] && t[0].datum >= today() ? t[0].datum : today())).slice(0, 7);
+    render();
+  });
+  f.querySelectorAll('[data-km]').forEach(b =>
+    b.addEventListener('click', () => {
+      erfassen();
+      d.kal = plusMonat(d.kal, +b.dataset.km);
+      render();
+    })
+  );
+  f.querySelectorAll('[data-kd]').forEach(b =>
+    b.addEventListener('click', () => {
+      erfassen();
+      d.faellig = b.dataset.kd;
+      d.kal = null;
+      render();
+    })
+  );
   f.querySelectorAll('#pk-m button').forEach(b =>
     b.addEventListener('click', () => {
       erfassen();
@@ -1263,7 +903,7 @@ P.vorlagen = {
     return !!ui.vl;
   },
   eltern: 'checkliste',
-  titel: 'Checklisten-Vorlagen',
+  titel: 'Vorlagen',
   open: () => {
     ui.vl = null;
   },
@@ -1272,7 +912,7 @@ P.vorlagen = {
     const l = D.vorlagen || [];
     const darf = v => v.eigen || (v.typ === 'global' && !!R().markt);
     const zeile = v =>
-      `<button class="prow" ${darf(v) ? `data-ved="${esc(v.vorlage_id)}"` : 'disabled'}><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Punkte${v.basis_id ? ' · erweitert ' + esc((l.find(x => x.vorlage_id === v.basis_id) || {}).name || '') : ''}</small></span></button>`;
+      `<button class="prow" ${darf(v) ? `data-ved="${esc(v.vorlage_id)}"` : 'disabled'}><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Aufgaben${v.basis_id ? ' · erweitert ' + esc((l.find(x => x.vorlage_id === v.basis_id) || {}).name || '') : ''}</small></span></button>`;
     return `<h3 class="sub">Global</h3>${
       l
         .filter(v => v.typ === 'global')
@@ -1295,7 +935,13 @@ P.vorlagen = {
       b.addEventListener('click', () => {
         const z = checkZiel();
         const aktuell = ((D && D.checklisten) || []).filter(c => c.art === z.art && c.ref_id === z.ref);
-        ui.vl = { typ: b.dataset.neu, name: '', basis_id: '', punkte: aktuell.map(c => ({ text: c.text, tage: '' })) };
+        const start = (marktZeiten(ckMarkt(z))[0] || {}).datum;
+        ui.vl = {
+          typ: b.dataset.neu,
+          name: '',
+          basis_id: '',
+          punkte: aktuell.map(c => ({ text: c.text, tage: c.faellig && start ? String(tageZwischen(c.faellig, start)) : '' }))
+        };
         render();
       })
     );
@@ -1314,9 +960,9 @@ function vorlageForm() {
   const v = ui.vl;
   return `<div class="vform"><div class="field"><label for="vl-n">Name</label><input id="vl-n" value="${esc(v.name)}"></div>
     ${v.typ !== 'global' ? `<div class="field"><label for="vl-b">Erweitert</label><select id="vl-b">${optionen([['', 'keine globale Vorlage']].concat((D.vorlagen || []).filter(x => x.typ === 'global').map(x => [x.vorlage_id, x.name])), v.basis_id)}</select></div>` : ''}
-    <h3 class="sub">Punkte · Tage vor Beginn</h3>
-    ${v.punkte.map((p, i) => `<div class="vrow"><input data-vt="${i}" value="${esc(p.text)}" aria-label="Punkt"><input data-vd="${i}" inputmode="numeric" value="${esc(p.tage)}" placeholder="–" aria-label="Tage vorher"><button class="del" data-vx="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
-    <button class="mini-btn" style="margin:0;align-self:flex-start" data-vadd>+ Punkt</button>
+    <h3 class="sub">Aufgaben · Tage vor Beginn</h3>
+    ${v.punkte.map((p, i) => `<div class="vrow"><input data-vt="${i}" value="${esc(p.text)}" aria-label="Aufgabe"><input data-vd="${i}" inputmode="numeric" value="${esc(p.tage)}" placeholder="–" aria-label="Tage vorher"><button class="del" data-vx="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
+    <button class="mini-btn" style="margin:0;align-self:flex-start" data-vadd>+ Aufgabe</button>
     <div class="acts" style="margin-top:12px"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${v.vorlage_id ? '<button class="btn ghost sm danger-t" data-x="del">Löschen</button>' : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">Speichern</button></div></div>`;
 }
 function bindVorlageForm(f) {
@@ -1727,7 +1373,6 @@ P.profil = {
     const n = meineAufgaben().length;
     return `<p class="muted" style="margin:0">${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</p>
       <div class="menu">
-        ${item('bons', I.receipt, 'Meine Bons')}
         ${item('schichten', I.clock, 'Meine Schichten')}
         ${n ? item('aufgaben', I.list, 'Meine Aufgaben', `<span class="dbadge">${n}</span>`) : ''}
         ${meineProdukte().length ? item('~meine', I.tag, 'Meine Produkte') : ''}
@@ -1735,9 +1380,8 @@ P.profil = {
       </div>
       <div class="menu">
         ${item('anzeige', I.eye, 'Anzeige')}
-        ${item('feedback', I.chat, 'Rückmeldung')}
-        ${item('~logout', I.out, 'Abmelden')}
-      </div>`;
+      </div>
+      <button class="mini-btn abmelden" data-pz="~logout">Abmelden</button>`;
   },
   bind: root =>
     root.querySelectorAll('[data-pz]').forEach(b =>
@@ -1745,9 +1389,8 @@ P.profil = {
         const k = b.dataset.pz;
         if (k === '~meine') return produkteOeffnen('meine');
         if (k === '~logout') {
-          if (VORSCHAU) return uebungBeenden(false);
-          if (S.queue.length && !confirmLogout()) return;
-          return logout();
+          if (!confirmLogout()) return;
+          return VORSCHAU ? uebungBeenden(false) : logout();
         }
         go(k);
       })
@@ -1756,6 +1399,7 @@ P.profil = {
 
 P.feedback = {
   form: true,
+  eltern: 'hinweise',
   verwerfen: () => {
     ui.fb = null;
   },
@@ -1813,7 +1457,7 @@ P.feedback = {
       });
       ui.fb = null;
       ui.dirty = false;
-      home();
+      go('hinweise');
       toast('Gesendet');
     });
   }
@@ -1824,14 +1468,16 @@ P.anzeige = {
   body: () => {
     const p = sortimentFor(stand()).slice(0, 3);
     const muster = p.length ? p : PRODS().slice(0, 3);
-    return `<div class="field"><label>Schrift</label><div class="seg big">${[
-      [1, 'Normal'],
-      [2, 'Groß'],
-      [3, 'Sehr groß']
-    ]
-      .map(([v, l]) => `<button data-sch="${v}" aria-pressed="${(S.schrift || 1) === v}">${l}</button>`)
-      .join('')}</div></div>
+    return `<div class="field"><label>Oberfläche</label><div class="seg big"><button data-ui="" aria-pressed="${!modern()}">Klassisch</button><button data-ui="modern" aria-pressed="${modern()}">Modern</button></div></div>
+      <div class="field"><label>Schrift</label><div class="seg big">${[
+        [1, 'Normal'],
+        [2, 'Groß'],
+        [3, 'Sehr groß']
+      ]
+        .map(([v, l]) => `<button data-sch="${v}" aria-pressed="${(S.schrift || 1) === v}">${l}</button>`)
+        .join('')}</div></div>
       <div class="field"><label>Bewegung</label><div class="seg big"><button data-ruhig="0" aria-pressed="${!S.ruhig}">An</button><button data-ruhig="1" aria-pressed="${!!S.ruhig}">Aus</button></div></div>
+      ${modern() && !S.ruhig ? `<div class="field"><label>Effekte</label><div class="seg big">${LZ_FX.map(([k, t]) => `<button data-lzfx="${k}" aria-pressed="${!lzAus(k)}">${t}</button>`).join('')}</div></div>` : ''}
       <div class="field"><label>Kacheln</label><div class="seg big">${[
         [1, 'Klein'],
         [2, 'Normal'],
@@ -1857,6 +1503,20 @@ P.anzeige = {
     root.querySelectorAll('[data-ka]').forEach(b =>
       b.addEventListener('click', () => {
         S.kachel = +b.dataset.ka;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-ui]').forEach(b =>
+      b.addEventListener('click', () => {
+        S.ui = b.dataset.ui || null;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-lzfx]').forEach(b =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.lzfx,
+          l = S.lzAus || [];
+        S.lzAus = l.includes(k) ? l.filter(x => x !== k) : l.concat(k);
         render();
       })
     );

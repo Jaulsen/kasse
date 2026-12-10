@@ -17,7 +17,7 @@ const UEBUNG =
     }
   })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
+const APP_VERSION = VORSCHAU ? '3.1 Vorschau' : '3.1';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
 const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
@@ -221,6 +221,8 @@ function keepDevice() {
     schrift: S.schrift,
     kachel: S.kachel,
     ruhig: S.ruhig,
+    ui: S.ui,
+    lzAus: S.lzAus,
     uhr: S.uhr,
     installGezeigt: S.installGezeigt,
     rundgang: S.rundgang
@@ -252,7 +254,6 @@ const role = () => (S.user && S.user.rolle) || 'Helfer';
 const R = () => (S.user && S.user.rechte) || {};
 const kann = k => !!R()[k];
 const leitet = (sid = S.stand_id) => !!(sid && D && D.rechte && D.rechte.staende.includes(sid));
-const planLeitet = sid => leitet(sid) && kann('plan');
 const eigeneHinweise = () => ((D && D.hinweise) || []).filter(h => !h.fremd);
 const fremdeHinweise = () => ((D && D.hinweise) || []).filter(h => h.fremd);
 const ungelesen = () => ((D && D.nachrichten) || []).filter(n => !n.gelesen);
@@ -269,26 +270,23 @@ const meineAufgaben = () => ((D && D.checklisten) || []).filter(c => c.zustaendi
 const online = () => net.ok !== false;
 const GRUPPEN_L = () => (D && D.gruppen) || [];
 const gruppeName = id => (GRUPPEN_L().find(g => g.gruppe_id === id) || {}).name || '';
-/* Zugang über die eigene Schicht: rechnet die App selbst, damit es auch ohne Netz geht */
-function schichtJetzt(sid) {
+/* Eigene Schicht heute mit zugeordnetem Stand (für den Start an diesem Stand) */
+function schichtJetzt() {
   const pf = E().puffer_min || 30,
-    t = today(),
     m = nowMin(),
     ich = S.user && S.user.benutzer_id;
   return ((D && D.schichten) || []).find(
-    s =>
-      s.benutzer_id === ich &&
-      s.status === 'geplant' &&
-      s.datum === t &&
-      (!sid || s.stand_id === sid) &&
-      m >= toMin(s.von) - pf &&
-      m <= toMin(s.bis) + pf
+    s => s.benutzer_id === ich && s.datum === today() && s.stand_id && (s.ganz || (m >= toMin(s.von) - pf && m <= toMin(s.bis) + pf))
   );
 }
 /* Kassieren: mit Recht an allen Ständen, an denen man heute eingeteilt ist (den ganzen Tag), oder als Leitung */
 function eingeteilt(sid) {
-  const ich = S.user && S.user.benutzer_id;
-  return ((D && D.schichten) || []).some(s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant');
+  const ich = S.user && S.user.benutzer_id,
+    m = (stand(sid) || {}).markt_id;
+  // ohne zugeordneten Stand: an allen Ständen des Markts
+  return ((D && D.schichten) || []).some(
+    s => s.benutzer_id === ich && s.datum === today() && (s.stand_id ? s.stand_id === sid : (s.markt_id || (stand(s.stand_id) || {}).markt_id) === m)
+  );
 }
 const darfKassieren = (sid = S.stand_id) =>
   !!sid && kann('kassieren') && ((S.zugang || {})[sid] === today() || eingeteilt(sid) || leitet(sid) || darfStand(sid));
@@ -315,11 +313,13 @@ function sortimentFor(st) {
     .filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
     .sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.sortierung - b.sortierung);
 }
-function inStandzeit(st, d = new Date()) {
+/* Zeiten legt der Markt fest; sie gelten für alle seine Stände */
+const marktZeiten = mid => (MAERKTE().find(m => m.markt_id === mid) || {}).zeiten || [];
+function inMarktzeit(st, d = new Date()) {
   const tag = d.toLocaleDateString('sv-SE'),
     m = d.getHours() * 60 + d.getMinutes(),
     pf = E().puffer_min || 30;
-  return ((st && st.standzeiten) || []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
+  return (st ? marktZeiten(st.markt_id) : []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
 }
 function cartLines() {
   return Object.entries(S.cart)
@@ -455,28 +455,36 @@ function lokal(en) {
   if (!D || en.typ !== 'Aktion') return;
   const d = en.data;
   if (d.aktion === 'schicht_speichern') {
-    const l = D.schichten || (D.schichten = []);
-    // mehrere Stände: je Stand ein Eintrag (IDs wie auf der Schnittstelle)
-    const alle = (d.schicht.staende || [d.schicht.stand_id]).map((sid, k) =>
-      Object.assign({}, d.schicht, { stand_id: sid, staende: undefined, schicht_id: k ? d.schicht.schicht_id + 'm' + k : d.schicht.schicht_id })
+    // wie auf der Schnittstelle: ein Eintrag je Person, Markt und Tag
+    const s = d.schicht,
+      l = D.schichten || (D.schichten = []);
+    const bid = s.benutzer_id === undefined ? S.user.benutzer_id : s.benutzer_id;
+    const mid = s.markt_id || (stand(s.stand_id) || {}).markt_id;
+    const name = bid ? personName(bid) || S.user.name : s.platzhalter;
+    const i = l.findIndex(
+      x =>
+        x.schicht_id === s.schicht_id ||
+        ((x.markt_id || (stand(x.stand_id) || {}).markt_id) === mid &&
+          x.datum === s.datum &&
+          (bid ? x.benutzer_id === bid : !x.benutzer_id && x.name === name))
     );
-    alle.forEach(s => {
-      const i = l.findIndex(x => x.schicht_id === s.schicht_id);
-      const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
-      const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
-        name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
-        platzhalter: !s.benutzer_id,
-        status: planLeitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
-        lokal: true
-      });
-      if (i >= 0) l[i] = neu;
-      else l.push(neu);
+    const alt = i >= 0 ? l[i] : {};
+    const neu = Object.assign({}, alt, s, {
+      schicht_id: alt.schicht_id || s.schicht_id,
+      markt_id: mid,
+      benutzer_id: bid,
+      stand_id: s.stand_id !== undefined ? s.stand_id : alt.stand_id || '',
+      ganz: s.ganz !== false,
+      von: s.ganz !== false ? '' : s.von,
+      bis: s.ganz !== false ? '' : s.bis,
+      name,
+      platzhalter: !bid,
+      lokal: true
     });
+    if (i >= 0) l[i] = neu;
+    else l.push(neu);
   } else if (d.aktion === 'schicht_loeschen') {
-    if (d.anfrage) {
-      const x = (D.schichten || []).find(y => y.schicht_id === d.schicht_id);
-      if (x) x.loeschen = true;
-    } else D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
+    D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
   } else if (d.aktion === 'nachricht_gelesen') {
     (D.nachrichten || []).forEach(n => {
       if (d.id === 'alle' || n.id === d.id) n.gelesen = true;
@@ -524,8 +532,6 @@ function lokal(en) {
     }
   }
 }
-const wartet = id => S.queue.some(q => q.typ === 'Aktion' && ((q.data.schicht && q.data.schicht.schicht_id === id) || q.data.schicht_id === id));
-
 async function sync() {
   if (net.syncing) {
     net.again = true;
@@ -647,7 +653,6 @@ function applyStamm(st) {
   if (!(st.unveraendert && D)) {
     D = {
       einstellungen: st.einstellungen,
-      aufgaben: st.aufgaben,
       kategorien: st.kategorien,
       produkte: st.produkte,
       maerkte: st.maerkte,
@@ -685,7 +690,7 @@ function autoStand() {
   S.cart = {};
   ui.kat = 'Alle';
   ui.q = '';
-  setTimeout(() => toast('Deine Schicht: ' + esc(s.aufgabe) + ' · ' + esc(standName(s.stand_id))), 50);
+  setTimeout(() => toast('Deine Schicht: ' + esc(standName(s.stand_id))), 50);
 }
 /* Fotos machen Einträge groß: dann weniger je Übertragung */
 function batch1(q) {
@@ -806,6 +811,8 @@ function chipHtml() {
   const n = S.queue.length,
     off = !online();
   const label = off ? 'Offline' + (n ? ', ' + n + ' wartend' : '') : n ? n + ' werden übertragen' : 'Verbunden, alles übertragen';
+  if (modern())
+    return `<button class="lznetz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}"><i></i>${off ? 'Offline' : n ? n + ' wartend' : 'Online'}</button>`;
   return `<button class="netz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
 }
 function paintChip() {
@@ -826,15 +833,22 @@ function softRender(changed) {
 const dock = () => window.innerWidth >= 900;
 function render() {
   save();
-  const gedockt = !!(S.user && D && S.user.status === 'aktiv' && dock());
-  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '');
+  const lz = modern();
+  const gedockt = !lz && !!(S.user && D && S.user.status === 'aktiv' && dock());
+  const lzk = lz ? ' ui-modern' + lzFxKlassen() + (ui.page && LZ.indexOf(ui.page) > 0 ? ' lzvoll' : '') : '';
+  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
+  document.body.classList.toggle('lzbody', lz);
   if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
   if (!S.user) return renderStart();
   if (S.user.status === 'gesperrt') return renderInfo('Zugang gesperrt');
   if (!D) return renderErsteDaten();
-  if (GRUPPEN_L().length && !S.user.gruppe_id && !(kann('admin') && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
+  if (
+    GRUPPEN_L().length &&
+    !S.user.gruppe_id &&
+    !(kann('admin') && ['einstellungen', 'personen', 'maerkte', 'staendeedit', 'marktedit'].includes(ui.page))
+  )
     return renderGruppeWaehlen();
   if (S.stand_id && !stand()) S.stand_id = null;
   if (ui.page && (!P[ui.page] || (P[ui.page].stand && !S.stand_id))) ui.page = null;
@@ -869,7 +883,9 @@ function render() {
   const st = stand(),
     m = marktVon(st);
   const abw = Math.abs(S.uhr || 0) > 300000 ? Math.round(Math.abs(S.uhr) / 60000) : 0;
-  app.innerHTML = `<header class="top">
+  const kopf = lz
+    ? lzKopf()
+    : `<header class="top">
       <button class="logo" data-home aria-label="Zur Kasse"><img src="icon-192.png" alt=""></button>
       <button class="where" data-ort aria-label="${esc(ortZiel()[1])}">
         <small>${esc(m ? m.name : S.user.name)}</small><span>${esc(st ? st.name : 'Stand wählen')}</span></button>
@@ -877,29 +893,33 @@ function render() {
       <button class="iconbtn bellbtn${hinweisZahl() ? ' neu' : ''}" data-go="hinweise" aria-label="${hinweisZahl() ? hinweisZahl() + ' neue Nachrichten' : 'Nachrichten'}">${I.bell}${hinweisZahl() ? `<span class="badge">${hinweisZahl()}</span>` : ''}${fremdeHinweise().length ? `<span class="badge grau">${fremdeHinweise().length}</span>` : ''}</button>
       <button class="iconbtn profbtn${ui.page === 'profil' ? ' auf' : ''}" data-go="profil" aria-label="Persönlich">${esc(initials(S.user.name) || '?')}</button>
       ${gedockt ? '' : `<button class="iconbtn${ui.drawer ? ' auf' : ''}" data-burger aria-label="${ui.drawer ? 'Menü schließen' : 'Menü'}" aria-expanded="${ui.drawer}">${ui.drawer ? I.x : I.menu}</button>`}
-    </header>
+    </header>`;
+  app.innerHTML = `${kopf}
     ${uebungBand()}
     ${frLeiste()}
     ${abw ? `<div class="banner warn">Uhrzeit am Handy weicht ${abw} Min. ab</div>` : ''}
     ${main}
-    ${ui.drawer || gedockt ? drawerHtml(gedockt) : ''}`;
+    ${!lz && (ui.drawer || gedockt) ? drawerHtml(gedockt) : ''}`;
   if (!ui.drawer) ui.drawerShown = false;
   bindMain(app);
   bindUebungBand(app);
   bindFrLeiste(app);
-  app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
-  app.querySelector('[data-ort]').addEventListener('click', () => {
-    const z = ortZiel()[0];
-    verlassen(() => (z ? go(z) : home()));
-  });
-  const bu = app.querySelector('[data-burger]');
-  if (bu)
-    bu.addEventListener('click', () => {
-      ui.drawer = !ui.drawer;
-      drawerUmschalten();
+  if (lz) lzBind(app);
+  else {
+    app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
+    app.querySelector('[data-ort]').addEventListener('click', () => {
+      const z = ortZiel()[0];
+      verlassen(() => (z ? go(z) : home()));
     });
-  app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
-  if (ui.drawer || gedockt) bindDrawer(gedockt);
+    const bu = app.querySelector('[data-burger]');
+    if (bu)
+      bu.addEventListener('click', () => {
+        ui.drawer = !ui.drawer;
+        drawerUmschalten();
+      });
+    app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
+    if (ui.drawer || gedockt) bindDrawer(gedockt);
+  }
   renderSheet();
   rueckgeldFenster();
   if (ui.tour) tourZeichnen();
@@ -953,9 +973,11 @@ function ortZiel() {
 function seite(name) {
   const p = P[name];
   const titel = typeof p.titel === 'function' ? p.titel() : p.titel;
-  const eltern = p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern);
+  const eltern =
+    (p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern)) ||
+    (modern() && ui.page === name && LZ.indexOf(name) < 1 ? lzZurueck(name) : null);
   const leiste = p.leiste ? p.leiste() : '';
-  const html = `<section class="page${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
+  const html = `<section class="page${p.klasse ? ' ' + p.klasse : ''}${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
       <div class="phead">${eltern ? `<button class="pback" data-back aria-label="Zurück">${I.back}</button>` : ''}<h1>${esc(titel)}</h1>${p.kopf ? p.kopf() : ''}</div>
       <div class="pbody" id="pb">${p.body()}</div>
       ${leiste ? `<div class="pbar">${leiste}</div>` : ''}
@@ -965,7 +987,10 @@ function seite(name) {
     root => {
       const s = root.querySelector('.page');
       const b = s.querySelector('[data-back]');
-      if (b) b.addEventListener('click', () => verlassen(() => go(eltern, { zurueck: true })));
+      if (b)
+        b.addEventListener('click', () =>
+          verlassen(() => (eltern === 'kasse' ? home() : eltern === '~service' ? zurueckZuProdukten() : go(eltern, { zurueck: true })))
+        );
       s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
       aenderungMerken(s, name);
       if (p.bind) p.bind(s);
@@ -1159,24 +1184,22 @@ function gruppen() {
   const stand =
     sid && (l || darfStand(sid))
       ? [
-          l && kann('plan') && ['plan', I.users, 'Personalplan'],
           l && kann('bons') && ['standbons', I.receipt, 'Bons verwalten'],
-          ['checkliste', I.list, 'Checkliste'],
+          ['checkliste', I.list, 'Aufgabenliste'],
           ['standedit', I.edit, 'Stand einrichten']
         ].filter(Boolean)
       : [];
   const andere = STAENDE().filter(x => (leitet(x.stand_id) || darfStand(x.stand_id)) && x.stand_id !== sid);
   const markt = [
-    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['struktur', I.pin, 'Märkte & Stände'],
+    planMaerkte().length && ['plan', I.users, 'Personalplan'],
+    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['staendeedit', I.pin, 'Stände bearbeiten'],
     kann('auswertung') && ['auswertung', I.chart, 'Auswertung']
   ].filter(Boolean);
-  const verein = r.admin
-    ? [
-        ['rundschreiben', I.chat, 'Nachricht an alle'],
-        ['rueckmeldungen', I.chat, 'Rückmeldungen'],
-        ['einstellungen', I.gear, 'Einstellungen']
-      ]
-    : [];
+  const verein = [
+    darfMaerkte() && ['maerkte', I.cal, 'Märkte verwalten'],
+    r.admin && ['rueckmeldungen', I.chat, 'Rückmeldungen verwalten'],
+    r.admin && ['einstellungen', I.gear, 'Einstellungen']
+  ].filter(Boolean);
   return [
     { items: [['kasse', I.cart, 'Kasse']] },
     {
@@ -1191,7 +1214,7 @@ function gruppen() {
       ].filter(t => t.items.length)
     },
     { items: [(kann('vergeben') || kann('einladen') || r.admin) && ['personen', I.users, 'Personen & Rechte']].filter(Boolean) },
-    { items: [r.produkte && ['~produkte', I.tag, 'Produkte']].filter(Boolean) }
+    { items: [r.produkte && ['~produkte', I.tag, 'Produkte bearbeiten']].filter(Boolean) }
   ].filter(g => (g.teile ? g.teile.length : g.items.length));
 }
 function eintragX(i) {
@@ -1243,7 +1266,9 @@ function bindDrawer(gedockt) {
   if (DEMO) bindDemo(nav);
 }
 function confirmLogout() {
-  return window.confirm(S.queue.length + ' Einträge sind noch nicht übertragen. Sie werden weiter übertragen. Abmelden?');
+  return window.confirm(
+    (S.queue.length ? S.queue.length + (S.queue.length === 1 ? ' Eintrag ist' : ' Einträge sind') + ' noch nicht übertragen. ' : '') + 'Abmelden?'
+  );
 }
 function standWaehlen(id) {
   if (S.stand_id !== id) {
@@ -1316,7 +1341,7 @@ function uebungLeeren() {
 }
 function uebungStarten() {
   if (!D || !S.user) return;
-  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
+  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS() };
   try {
     sessionStorage.setItem('wmk-uebung', JSON.stringify(daten));
   } catch (e) {
@@ -1337,7 +1362,7 @@ function uebungBeenden(neu) {
 function uebungBand() {
   if (!UEBUNG) return '';
   return VORSCHAU
-    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    ? `<div class="banner uebung"><span>Vorschau 3.1 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
     : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
@@ -1349,7 +1374,7 @@ function bindUebungBand(root) {
 /* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
 function renderVorschauStart() {
   app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
+    <p class="info-msg">Vorschau 3.1 · nichts wird gespeichert</p>
     ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
   app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
 }
@@ -1361,8 +1386,7 @@ function vorschauStarten(rolle) {
     name: (wer && wer.name) || 'Ich',
     rolle,
     produkte: q ? q.produkte : [],
-    kategorien: q ? q.kategorien : [],
-    aufgaben: q ? q.aufgaben || [] : []
+    kategorien: q ? q.kategorien : []
   });
   uebungLeeren();
   location.reload();
@@ -1371,6 +1395,26 @@ function vorschauStarten(rolle) {
 /* ---------- Rundgang: Schritt für Schritt durch die Oberfläche ---------- */
 function tourSchritte() {
   const r = R();
+  if (modern())
+    return [
+      ['.lztitel', 'Dein Stand. Im Bild wischen: Ebene wechseln.'],
+      ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
+      ['.cell .info', 'Infos zum Produkt. Hier auch „Ausverkauft“ melden.'],
+      ['#q', 'Suchen, auch bei Tippfehlern.'],
+      ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
+      ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
+      ['#chip', 'Verbindung. Ohne Netz geht alles weiter.'],
+      ['.lzglocke', 'Glocke: Nachrichten und Bestätigungen.'],
+      [
+        '.lzpunkte',
+        'Ebenen: ' +
+          lzEbenen()
+            .map(i => LZ_NAME[i])
+            .join(', ') +
+          '.'
+      ],
+      ['.lzmehr', 'Weitere Stände bzw. Märkte.']
+    ];
   return [
     ['.where', 'Dein Stand. Antippen: Stand wechseln.'],
     ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
@@ -1379,17 +1423,17 @@ function tourSchritte() {
     ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
-    ['.bellbtn', 'Glocke: Nachrichten und Bestätigungen.'],
-    ['.profbtn', 'Dein Bereich: Bons, Schichten, Anzeige, Abmelden.'],
+    ['.bellbtn', 'Glocke: Nachrichten, Bestätigungen und Rückmeldung schreiben.'],
+    ['.profbtn', 'Dein Bereich: Schichten, Stand wählen, Anzeige, Abmelden.'],
     [
       '[data-burger], .drawer.docked',
       'Menü: ' +
         [
           'Kasse',
           (r.plan || r.bons || r.stand || r.markt) && 'Stand und Markt',
-          r.admin && 'Verein',
+          (r.admin || darfMaerkte()) && 'Verein',
           (r.vergeben || r.einladen) && 'Personen & Rechte',
-          r.produkte && 'Produkte'
+          r.produkte && 'Produkte bearbeiten'
         ]
           .filter(Boolean)
           .join(', ') +
@@ -1589,7 +1633,7 @@ async function renderRegistrierung(token, err) {
 }
 function renderInfo(text) {
   app.innerHTML = `<div class="screen"><div class="start"><h1>${esc(text)}</h1><button class="btn ghost wide" id="lo">Abmelden</button></div></div>`;
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 function renderErsteDaten() {
   app.innerHTML = `<div class="screen"><div class="start">${loginKopf()}
@@ -1597,7 +1641,7 @@ function renderErsteDaten() {
     <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
   const rt = document.getElementById('rt');
   if (rt) rt.addEventListener('click', () => sync());
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* Erste Anmeldung nach Einführung der Stämme: einmal selbst zuordnen */
@@ -1621,7 +1665,7 @@ function renderGruppeWaehlen() {
       })
     )
   );
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* ---------- Auf den Startbildschirm (sonst löscht Safari nach 7 Tagen die Daten) ---------- */
@@ -1664,7 +1708,7 @@ OV.install = {
 /* ---------- Stand wählen (Startseite ohne Stand) ---------- */
 function naechsteZeit(st) {
   const t = today();
-  const z = (st.standzeiten || []).find(x => x.datum >= t);
+  const z = marktZeiten(st.markt_id).find(x => x.datum >= t);
   return z ? (z.datum === t ? 'heute ' : fmtDate(z.datum) + ' ') + z.von + '–' + z.bis : '';
 }
 P.staende = {
@@ -1693,6 +1737,16 @@ P.staende = {
 
 /* ---------- Kasse ---------- */
 /* Produkte (alle) und Meine Produkte: gleiche Kacheln wie die Kasse, Antippen bearbeitet */
+/* Aus „Produkt bearbeiten“ zurück in die Produktübersicht: Kategorie, Suche und Position bleiben */
+function zurueckZuProdukten() {
+  ui.page = null;
+  ui.overlay = null;
+  ui.dirty = false;
+  try {
+    history.pushState({ page: null }, '');
+  } catch (e) {}
+  render();
+}
 function produkteOeffnen(art) {
   ui.service = art;
   ui.page = null;
@@ -1969,14 +2023,14 @@ function kasse() {
   }
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
   const ansehen = !ui.service && !S.nachtrag && !darfKassieren();
-  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inStandzeit(st);
+  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inMarktzeit(st);
   // Suche erst bei vielen Produkten
   const mitSuche = !!q || sortiment.length >= 20;
   const html = `
   ${ui.service ? `<div class="banner svc"><span>${ui.service === 'meine' ? 'Meine Produkte' : 'Produkte'}</span><button data-endsvc>Schließen</button></div>` : ''}
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
-  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
+  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Marktzeit</div>' : ''}
   <div class="filters">
     ${mitSuche ? `<div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}</div>` : ''}
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
@@ -2001,7 +2055,7 @@ function kasse() {
       root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
       bindFuss(root);
       const sv = root.querySelector('[data-endsvc]');
-      if (sv) sv.addEventListener('click', home);
+      if (sv) sv.addEventListener('click', () => (modern() ? lzServiceZu() : home()));
       const np = root.querySelector('[data-neuprod]');
       if (np) np.addEventListener('click', () => openProdukt(null, null));
       const nt = root.querySelector('[data-endnt]');
@@ -2307,24 +2361,6 @@ OV.korrigieren = {
       if (!b) return closeOverlay();
       korrekturStarten(b, ui.korr.zurueck);
     })
-};
-
-/* Hinweis, wenn die Aufgabe Standleitung nicht zu den Rechten passt */
-OV.rolle = {
-  zurueck: () => null,
-  titel: () => 'Rechte passen nicht',
-  body: () =>
-    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat kein Recht für Personalplan oder Bons.` : 'Platzhalter haben noch keine Rechte.'}</p>`,
-  footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${kann('vergeben') && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zu den Rechten</button>' : ''}`,
-  bind: root => {
-    const b = root.querySelector('[data-x="rollen"]');
-    if (b)
-      b.addEventListener('click', () => {
-        ui.overlay = null;
-        go('personen', { offen: ui.rollePerson.benutzer_id });
-      });
-  }
 };
 
 /* ---------- Info und Bild ---------- */

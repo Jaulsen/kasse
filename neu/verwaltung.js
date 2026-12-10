@@ -70,7 +70,6 @@ function standDaten(st, eltern, personen) {
     markt_id: st ? st.markt_id : ui.neuMarkt,
     name: st ? st.name : '',
     kategorien: st ? (st.kategorien === 'ALLE' ? 'ALLE' : st.kategorien.slice()) : 'ALLE',
-    standzeiten: st ? st.standzeiten.map(z => Object.assign({}, z)) : [],
     leitung: st && st.leitung ? st.leitung.map(l => l.benutzer_id) : [],
     personen: personen || null,
     eltern
@@ -81,11 +80,6 @@ function seErfassen(root) {
   const se = ui.se;
   const n = root.querySelector('#se-n');
   if (n) se.name = n.value.trim();
-  se.standzeiten = [...root.querySelectorAll('.zrow')].map(r => ({
-    datum: r.querySelector('[data-zd]').value,
-    von: r.querySelector('[data-zv]').value,
-    bis: r.querySelector('[data-zb]').value
-  }));
 }
 /* Produkte im Sortiment ein- und ausblenden: wirkt sofort, ausgeblendete fehlen in der Kasse */
 function sortimentSchalter(se) {
@@ -119,11 +113,7 @@ P.standedit = {
   body: () => {
     const se = ui.se,
       alle = se.kategorien === 'ALLE';
-    const m = MAERKTE().find(x => x.markt_id === se.markt_id);
     return `<div class="field"><label for="se-n">Name</label><input id="se-n" value="${esc(se.name)}"></div>
-      <h3 class="sub">Standzeiten${m ? ' · ' + esc(m.name) : ''}</h3>
-      ${se.standzeiten.map((z, i) => `<div class="zrow"><input type="date" data-zd value="${esc(z.datum)}" aria-label="Datum"><input type="time" data-zv value="${esc(z.von)}" aria-label="von"><input type="time" data-zb value="${esc(z.bis)}" aria-label="bis"><button class="del" data-zx="${i}" aria-label="Tag entfernen">${I.trash}</button></div>`).join('')}
-      <button class="mini-btn" style="margin:0;align-self:flex-start" data-x="ztag">+ Tag</button>
       <h3 class="sub">Sortiment</h3>
       <div class="chips wrap">
         <button class="chip" data-kat="ALLE" aria-pressed="${alle}">Alle</button>
@@ -150,7 +140,7 @@ P.standedit = {
       ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
       ${
         se.stand_id
-          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Checkliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
+          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Aufgabenliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
         ${darfMarkt(se.markt_id) ? (ui.confirm === 'arch' ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>` : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>') : ''}`
           : ''
       }`;
@@ -164,20 +154,6 @@ P.standedit = {
       const b = root.querySelector(`[data-x="${k}"]`);
       if (b) b.addEventListener('click', () => f(b));
     };
-    x('ztag', () => {
-      seErfassen(root);
-      const letzte = se.standzeiten[se.standzeiten.length - 1];
-      const d = letzte && letzte.datum ? new Date(new Date(letzte.datum + 'T12:00:00').getTime() + 864e5).toLocaleDateString('sv-SE') : today();
-      se.standzeiten.push({ datum: d, von: letzte ? letzte.von : '10:00', bis: letzte ? letzte.bis : '20:00' });
-      render();
-    });
-    root.querySelectorAll('[data-zx]').forEach(b =>
-      b.addEventListener('click', () => {
-        seErfassen(root);
-        se.standzeiten.splice(+b.dataset.zx, 1);
-        render();
-      })
-    );
     root.querySelectorAll('[data-sorti]').forEach(b =>
       b.addEventListener('click', () => {
         seErfassen(root);
@@ -236,18 +212,11 @@ P.standedit = {
     const speichern = async archiviert => {
       seErfassen(root);
       if (!se.name) return toast('Name fehlt');
-      if (se.standzeiten.some(z => !z.datum || !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Standzeiten prüfen');
-      const mk = MAERKTE().find(x => x.markt_id === se.markt_id);
-      if (mk && !archiviert) {
-        const aus = se.standzeiten.find(z => z.datum < mk.datum_von || z.datum > mk.datum_bis);
-        if (aus) return toast('Standzeit ' + fmtDate(aus.datum) + ' liegt außerhalb des Markts');
-      }
       const daten = {
         stand_id: se.stand_id,
         markt_id: se.markt_id,
         name: se.name,
         kategorien: se.kategorien,
-        standzeiten: se.standzeiten,
         archiviert: !!archiviert
       };
       let r;
@@ -259,7 +228,7 @@ P.standedit = {
           if (archiviert) D.staende = (D.staende || []).filter(x => x.stand_id !== se.stand_id);
           else {
             const x = (D.staende || []).find(x => x.stand_id === se.stand_id);
-            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien, standzeiten: se.standzeiten.map(z => Object.assign({}, z)) });
+            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien });
           }
           lsSet(KEY_DATA, D);
         }
@@ -345,77 +314,72 @@ P.preise = {
     })
 };
 
-/* ---------- Märkte & Stände ---------- */
+/* ---------- Märkte verwalten (Verein) und Stände bearbeiten (Markt) ---------- */
 const strukturLaden = () => laden('struktur', { aktion: 'struktur' });
-P.struktur = {
+const zeitraum = m => (m.datum_von ? fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '') : '');
+const archivKnopf = () => `<button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+function bindArchiv(root) {
+  const ar = root.querySelector('[data-archiv]');
+  if (ar)
+    ar.addEventListener('click', () => {
+      ui.zeigeArchiv = !ui.zeigeArchiv;
+      render();
+    });
+}
+const darfMaerkte = () => !!(R().markt || ((D && D.rechte && D.rechte.markt_aendern) || []).length);
+P.maerkte = {
   key: 'struktur',
-  titel: 'Märkte & Stände',
+  titel: 'Märkte verwalten',
   open: strukturLaden,
   body: () =>
     geladen('struktur', x => {
-      const aktiv = x.maerkte.filter(m => !m.archiviert || ui.zeigeArchiv);
+      const plan = new Set(planMaerkte().map(({ m }) => m.markt_id));
       return `${
-        aktiv
+        x.maerkte
+          .filter(m => m.aendern && (!m.archiviert || ui.zeigeArchiv))
           .map(
             m => `<div class="card">
-      <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b><span class="acts">${m.recht ? `<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">Bearbeiten</button>` : ''}</span></div>
-      <span class="muted">${esc([m.ort, m.datum_von && fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '')].filter(Boolean).join(' · '))}${
-        m.leitung.filter(l => l.verantwortlich).length
-          ? ' · Verantwortlich: ' +
-            esc(
+      <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b></div>
+      <span class="muted">${esc(
+        [
+          zeitraum(m),
+          m.leitung.some(l => l.verantwortlich) &&
+            'Verantwortlich: ' +
               m.leitung
                 .filter(l => l.verantwortlich)
                 .map(l => l.name)
-                .join(', ')
-            )
-          : ''
-      }${m.archiviert ? ' · archiviert' : ''}</span>
+                .join(', '),
+          m.archiviert && 'archiviert'
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      )}</span>
       ${m.check && m.check[1] ? `<div class="ampel">${ampelPill(m.check[0] === m.check[1] ? 'gr' : 'ge', '✓ ' + m.check[0] + '/' + m.check[1])}</div>` : ''}
-      ${x.staende
-        .filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv))
-        .map(
-          s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
-        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
-        ${s.recht ? `<div class="acts">${!s.archiviert && stand(s.stand_id) ? `<button class="mini-btn" data-spl="${esc(s.stand_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
-        )
-        .join('')}
-      ${m.aendern ? `<button class="mini-btn" style="margin:0;align-self:flex-start" data-mned="${esc(m.markt_id)}">+ Stand</button>` : ''}</div>`
+      <div class="acts">${plan.has(m.markt_id) ? `<button class="mini-btn" data-mpl="${esc(m.markt_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">${I.edit} Bearbeiten</button></div></div>`
           )
           .join('') || listeLeer('Kein Markt')
-      }
-      <p class="muted" style="margin:0">★ verantwortlich</p>
-      <button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+      }${archivKnopf()}`;
     }),
-  leiste: () => '<button class="btn wide" data-neu>Neuer Markt</button>',
+  leiste: () => (R().markt ? '<button class="btn wide" data-neu>Neuer Markt</button>' : ''),
   bind: root => {
     const x = L.struktur || {};
-    root.querySelector('[data-neu]').addEventListener('click', () => {
-      ui.me = { markt_id: '', name: '', ort: '', datum_von: today(), datum_bis: today(), archiviert: false, leitung: [], leitungAlt: [] };
-      go('marktedit');
-    });
-    const ar = root.querySelector('[data-archiv]');
-    if (ar)
-      ar.addEventListener('click', () => {
-        ui.zeigeArchiv = !ui.zeigeArchiv;
-        render();
+    const n = root.querySelector('[data-neu]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.me = {
+          markt_id: '',
+          name: '',
+          datum_von: today(),
+          datum_bis: plusTag(today(), 1),
+          zeiten: [],
+          archiviert: false,
+          leitung: [],
+          leitungAlt: []
+        };
+        go('marktedit');
       });
-    root.querySelectorAll('[data-sted]').forEach(b =>
-      b.addEventListener('click', () => {
-        const s = x.staende.find(y => y.stand_id === b.dataset.sted);
-        if (s.recht) {
-          standDaten(s, 'struktur', x.personen);
-          go('standedit', true);
-        }
-      })
-    );
-    root.querySelectorAll('[data-spl]').forEach(b => b.addEventListener('click', () => go('plan', { stand_id: b.dataset.spl })));
-    root.querySelectorAll('[data-mned]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.neuMarkt = b.dataset.mned;
-        standDaten(null, 'struktur', x.personen);
-        go('standedit', true);
-      })
-    );
+    bindArchiv(root);
+    root.querySelectorAll('[data-mpl]').forEach(b => b.addEventListener('click', () => go('plan', { markt_id: b.dataset.mpl })));
     root.querySelectorAll('[data-mcp]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.mcp);
@@ -426,11 +390,73 @@ P.struktur = {
     root.querySelectorAll('[data-med]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.med);
-        ui.me = Object.assign({}, m, { leitung: m.leitung.map(l => l.benutzer_id) });
+        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)), leitung: m.leitung.map(l => l.benutzer_id) });
         ui.me.leitungAlt = ui.me.leitung.slice();
         go('marktedit');
       })
     );
+  }
+};
+/* Märkte, in denen man Stände sieht oder anlegen darf; gewählt bleibt ui.mz */
+function standMaerkte(x) {
+  const l = x.maerkte.filter(m => !m.archiviert && (m.aendern || x.staende.some(s => s.markt_id === m.markt_id)));
+  if (!l.some(m => m.markt_id === ui.mz)) ui.mz = (l.find(m => m.markt_id === (stand() || {}).markt_id) || l[0] || {}).markt_id;
+  return l;
+}
+P.staendeedit = {
+  key: 'struktur',
+  titel: 'Stände bearbeiten',
+  open: strukturLaden,
+  body: () =>
+    geladen('struktur', x => {
+      const l = standMaerkte(x),
+        m = l.find(y => y.markt_id === ui.mz);
+      if (!m) return listeLeer('Kein Markt');
+      const st = x.staende.filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv));
+      return `${l.length > 1 ? `<div class="chips daytabs">${l.map(y => `<button class="chip" data-mz="${esc(y.markt_id)}" aria-pressed="${y.markt_id === ui.mz}">${esc(y.name)}</button>`).join('')}</div>` : ''}
+      ${
+        st.length
+          ? `<div class="card">${st
+              .map(
+                s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
+        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
+        ${s.recht ? `<div class="acts"><button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
+              )
+              .join('')}</div>`
+          : listeLeer('Kein Stand')
+      }
+      <p class="muted" style="margin:0">★ verantwortlich</p>${archivKnopf()}`;
+    }),
+  leiste: () => {
+    const m = ((L.struktur && L.struktur.maerkte) || []).find(y => y.markt_id === ui.mz);
+    return m && m.aendern ? '<button class="btn wide" data-mned>Neuer Stand</button>' : '';
+  },
+  bind: root => {
+    const x = L.struktur || {};
+    bindArchiv(root);
+    root.querySelectorAll('[data-mz]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.mz = b.dataset.mz;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-sted]').forEach(b =>
+      b.addEventListener('click', () => {
+        standDaten(
+          x.staende.find(y => y.stand_id === b.dataset.sted),
+          'staende',
+          x.personen
+        );
+        go('standedit', true);
+      })
+    );
+    const n = root.querySelector('[data-mned]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.neuMarkt = ui.mz;
+        standDaten(null, 'staendeedit', x.personen);
+        go('standedit', true);
+      });
   }
 };
 /* Ampel je Stand: rot = keine Verantwortlichen oder heute niemand eingeteilt, gelb = Lücken oder offene Checkliste */
@@ -461,16 +487,31 @@ function standAmpelPills(s) {
   if (s.check && s.check[1]) out.push(ampelPill(s.check[0] === s.check[1] ? 'gr' : 'ge', '✓ ' + s.check[0] + '/' + s.check[1]));
   return out.join('');
 }
+const plusTag = (d, n) => new Date(new Date(d + 'T12:00:00').getTime() + n * 864e5).toLocaleDateString('sv-SE');
+/* Je Markttag eine Zeile; vorhandene Zeiten bleiben, neue Tage übernehmen die Zeit des Vortags */
+function meTage(m) {
+  const l = [];
+  for (let d = m.datum_von; d && d <= (m.datum_bis || m.datum_von) && l.length < 31; d = plusTag(d, 1)) {
+    const v = l[l.length - 1];
+    l.push(m.zeiten.find(z => z.datum === d) || { datum: d, von: v ? v.von : '10:00', bis: v ? v.bis : '20:00' });
+  }
+  return (m.zeiten = l);
+}
 P.marktedit = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: () => (ui.me.markt_id ? ui.me.name || 'Markt' : 'Neuer Markt'),
   body: () => {
     const m = ui.me,
       pers = (L.struktur && L.struktur.personen) || [];
     return `<div class="field"><label for="me-n">Name</label><input id="me-n" value="${esc(m.name)}"></div>
-      <div class="field"><label for="me-o">Ort</label><input id="me-o" value="${esc(m.ort)}"></div>
       <div class="formrow"><div class="field"><label for="me-v">Von</label><input type="date" id="me-v" value="${esc(m.datum_von)}"></div><div class="field"><label for="me-b">Bis</label><input type="date" id="me-b" value="${esc(m.datum_bis)}"></div></div>
+      ${meTage(m)
+        .map(
+          z =>
+            `<div class="zrow"><span>${fmtDate(z.datum)}</span><input type="time" step="900" data-zv="${z.datum}" value="${esc(z.von)}" aria-label="von"><input type="time" step="900" data-zb="${z.datum}" value="${esc(z.bis)}" aria-label="bis"></div>`
+        )
+        .join('')}
       ${kann('admin') && GRUPPEN_L().length ? `<div class="field"><label for="me-g">${GRUPPE}</label><select id="me-g">${optionen([['', 'alle ' + GRUPPEN]].concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), m.gruppe_id === undefined ? S.user.gruppe_id : m.gruppe_id)}</select></div>` : ''}
       ${
         R().markt === 'alle' && !m.markt_id
@@ -486,7 +527,7 @@ P.marktedit = {
           : ''
       }
       ${m.markt_id ? verantwHtml('markt', m.markt_id) : ''}
-      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Checkliste</span></button></div>` : ''}
+      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Aufgabenliste</span></button></div>` : ''}
       ${m.markt_id ? `<label class="check"><input type="checkbox" id="me-a" ${m.archiviert ? 'checked' : ''}> Archiviert</label>` : ''}`;
   },
   leiste: () => `<button class="btn wide" data-spe>${!ui.me.markt_id || darfMarkt(ui.me.markt_id) ? 'Speichern' : 'Änderung vorschlagen'}</button>`,
@@ -501,13 +542,27 @@ P.marktedit = {
       });
     const erfassen = () => {
       m.name = val(root, '#me-n');
-      m.ort = val(root, '#me-o');
       m.datum_von = val(root, '#me-v');
       m.datum_bis = val(root, '#me-b');
+      m.zeiten.forEach(z => {
+        const v = root.querySelector(`[data-zv="${z.datum}"]`),
+          b = root.querySelector(`[data-zb="${z.datum}"]`);
+        if (v) z.von = v.value;
+        if (b) z.bis = b.value;
+      });
       const a = root.querySelector('#me-a');
       if (a) m.archiviert = a.checked;
       if (root.querySelector('#me-g')) m.gruppe_id = val(root, '#me-g');
     };
+    root.querySelector('#me-v').addEventListener('change', () => {
+      erfassen();
+      if (m.datum_von) m.datum_bis = plusTag(m.datum_von, 1);
+      render();
+    });
+    root.querySelector('#me-b').addEventListener('change', () => {
+      erfassen();
+      render();
+    });
     root.querySelectorAll('[data-ml]').forEach(b =>
       b.addEventListener('click', () => {
         erfassen();
@@ -521,11 +576,13 @@ P.marktedit = {
       tue(b, async () => {
         erfassen();
         if (!m.name) return toast('Name fehlt');
+        if (!m.datum_von || m.datum_bis < m.datum_von) return toast('Datum prüfen');
+        if (meTage(m).some(z => !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Zeiten prüfen');
         const r = await call({ aktion: 'markt_speichern', markt: m }, true);
         if (!r.ok) return;
         if (r.vorschlag) {
           toast('Vorschlag an die Verantwortlichen gesendet');
-          go('struktur');
+          go('maerkte');
           return;
         }
         if (R().markt === 'alle') {
@@ -538,7 +595,7 @@ P.marktedit = {
         }
         toast('Gespeichert');
         strukturLaden();
-        go('struktur');
+        go('maerkte');
         sync();
       })
     );
@@ -548,9 +605,9 @@ P.marktedit = {
 /* ---------- Markt kopieren ---------- */
 P.kopieren = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: 'Markt kopieren',
-  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Stände, Standzeiten (auf die neuen Tage verschoben), Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
+  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Aufgabenlisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
     <div class="field"><label for="kp-d">Erster Markttag</label><input type="date" id="kp-d" value="${esc(ui.kp.datum_von)}"></div>`,
   leiste: () => '<button class="btn wide" data-kp>Kopieren</button>',
@@ -565,7 +622,7 @@ P.kopieren = {
         if (r.ok) {
           toast('Kopiert · ' + r.staende + ' Stände');
           strukturLaden();
-          go('struktur', { zurueck: true });
+          go('maerkte', { zurueck: true });
           sync();
         }
       })
@@ -686,7 +743,7 @@ async function bildVerkleinern(f, w, h, zuschneiden) {
 }
 P.produkt = {
   form: true,
-  eltern: () => ui.pe && ui.pe.eltern,
+  eltern: () => ui.pe && (ui.pe.eltern || (ui.service ? '~service' : null)),
   titel: () => (ui.pe.produkt_id ? 'Produkt bearbeiten' : 'Neues Produkt'),
   body: () => {
     const p = ui.pe,
@@ -911,10 +968,8 @@ P.produkt = {
         if (p.neuBild && r.bild) IMG['bilder:' + r.bild] = { url: p.neuBild, t: '' };
         if (R().produkte) nachAbgleich(produkteLaden);
         if (p.eltern) go(p.eltern, p.eltern === 'standedit' ? true : undefined);
-        else if (ui.service) {
-          ui.page = null;
-          render();
-        } else home();
+        else if (ui.service) zurueckZuProdukten();
+        else home();
         sync();
       })
     );
@@ -1418,7 +1473,7 @@ P.personenadmin = {
 /* ---------- Rückmeldungen ---------- */
 P.rueckmeldungen = {
   key: 'rueckmeldungen',
-  titel: 'Rückmeldungen',
+  titel: 'Rückmeldungen verwalten',
   open: () => {
     ui.rmBild = ui.rmBild || {};
     ui.rmFilter = ui.rmFilter || 'neu';
@@ -1531,7 +1586,7 @@ P.einstellungen = {
       <h3 class="sub">Werkzeuge</h3>
       <div class="menu"><button class="item" data-go="kategorien"><span class="ic">${I.list}</span><span>Kategorien</span></button>
         <button class="item" data-go="personenadmin"><span class="ic">${I.users}</span><span>Personen verwalten</span></button>
-        <button class="item" data-go="esaufgaben"><span class="ic">${I.cal}</span><span>Aufgaben im Personalplan</span></button><button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
+<button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
         <button class="item" data-go="lasttest"><span class="ic">${I.chart}</span><span>Lasttest</span></button><button class="item" data-go="saison"><span class="ic">${I.box}</span><span>Saison abschließen</span></button></div>`;
   },
   leiste: () => (ui.es ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
@@ -1639,91 +1694,9 @@ function esLaden(x) {
     scheine: String(x.schnellbetraege || '0,5;1;2;5;10;20;50')
       .split(';')
       .map(v => Math.round(parseFloat(v.replace(',', '.')) * 100) / 100)
-      .filter(n => n > 0),
-    aufgaben: String(x.aufgaben || '')
-      .split(/[;,]/)
-      .map(a => a.trim())
-      .filter(a => a && a !== 'Standleitung')
+      .filter(n => n > 0)
   };
 }
-
-/* ---------- Aufgaben im Personalplan (Admin) ---------- */
-P.esaufgaben = {
-  form: true,
-  eltern: 'einstellungen',
-  key: 'einstellungen',
-  titel: 'Aufgaben im Personalplan',
-  open: () => {
-    ui.auf = null;
-    const f = x => {
-      ui.auf = String(x.aufgaben || '')
-        .split(/[;,]/)
-        .map(a => a.trim())
-        .filter(a => a && a !== 'Standleitung');
-    };
-    if (L.einstellungen && L.einstellungen.ok) f(L.einstellungen.einstellungen);
-    laden('einstellungen', { aktion: 'einstellungen_admin' }).then(r => {
-      if (r.ok && !ui.auf) {
-        f(r.einstellungen);
-        render();
-      }
-    });
-  },
-  body: () =>
-    !ui.auf
-      ? ladeHtml
-      : `<div class="vrow fest"><input value="Standleitung" disabled aria-label="Standleitung"><span></span><span></span></div>
-    ${ui.auf.map((a, i) => `<div class="vrow aufg"><input data-ax="${i}" value="${esc(a)}" aria-label="Aufgabe ${i + 1}"><button class="mini-btn" data-auf="${i}" aria-label="nach oben" ${i ? '' : 'disabled'}>↑</button><button class="del" data-adel="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
-    <button class="mini-btn" style="margin:0;align-self:flex-start" data-aadd>+ Aufgabe</button>`,
-  leiste: () => (ui.auf ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
-  bind: root => {
-    const e = ui.auf;
-    if (!e) return;
-    const erfassen = () => {
-      const l = [...root.querySelectorAll('[data-ax]')].map(x => x.value.trim());
-      e.length = 0;
-      e.push(...l);
-    };
-    root.querySelectorAll('[data-adel]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        e.splice(+b.dataset.adel, 1);
-        render();
-      })
-    );
-    root.querySelectorAll('[data-auf]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        const i = +b.dataset.auf;
-        [e[i - 1], e[i]] = [e[i], e[i - 1]];
-        render();
-      })
-    );
-    root.querySelector('[data-aadd]').addEventListener('click', () => {
-      erfassen();
-      e.push('');
-      render();
-      const l = app.querySelectorAll('[data-ax]');
-      l[l.length - 1].focus();
-    });
-    const b = root.querySelector('[data-spe]');
-    b.addEventListener('click', () =>
-      tue(b, async () => {
-        erfassen();
-        const auf = ['Standleitung']
-          .concat(e.map(a => a.replace(/[;,]/g, ' ').trim()).filter(a => a && a !== 'Standleitung' && a !== EGAL))
-          .join(';');
-        const r = await call({ aktion: 'einstellungen_speichern', einstellungen: { aufgaben: auf } }, true);
-        if (r.ok) {
-          if (L.einstellungen && L.einstellungen.einstellungen) L.einstellungen.einstellungen.aufgaben = auf;
-          toast('Gespeichert');
-          gespeichert();
-          sync();
-        }
-      })
-    );
-  }
-};
 
 /* ---------- Änderungslog (Admin) ---------- */
 const LOG_KAT = ['Personen', 'Preise', 'Produkte', 'Stände', 'Märkte', 'Storno', 'Verantwortung'];
@@ -1776,7 +1749,7 @@ OV.umbenennen = {
           teile = [
             z.schichten && z.schichten + (z.schichten === 1 ? ' Schicht zur Bestätigung' : ' Schichten zur Bestätigung'),
             z.produkte && z.produkte + (z.produkte === 1 ? ' Produkt' : ' Produkte'),
-            z.punkte && z.punkte + ' Checklisten-Punkte'
+            z.punkte && z.punkte + ' Aufgaben'
           ].filter(Boolean);
         ui.overlay = null;
         render();
