@@ -314,89 +314,72 @@ P.preise = {
     })
 };
 
-/* ---------- Märkte & Stände ---------- */
+/* ---------- Märkte verwalten (Verein) und Stände bearbeiten (Markt) ---------- */
 const strukturLaden = () => laden('struktur', { aktion: 'struktur' });
-P.struktur = {
+const zeitraum = m => (m.datum_von ? fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '') : '');
+const archivKnopf = () => `<button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+function bindArchiv(root) {
+  const ar = root.querySelector('[data-archiv]');
+  if (ar)
+    ar.addEventListener('click', () => {
+      ui.zeigeArchiv = !ui.zeigeArchiv;
+      render();
+    });
+}
+const darfMaerkte = () => !!(R().markt || ((D && D.rechte && D.rechte.markt_aendern) || []).length);
+P.maerkte = {
   key: 'struktur',
-  titel: 'Märkte & Stände',
+  titel: 'Märkte verwalten',
   open: strukturLaden,
   body: () =>
     geladen('struktur', x => {
-      const aktiv = x.maerkte.filter(m => !m.archiviert || ui.zeigeArchiv);
+      const plan = new Set(planMaerkte().map(({ m }) => m.markt_id));
       return `${
-        aktiv
+        x.maerkte
+          .filter(m => m.aendern && (!m.archiviert || ui.zeigeArchiv))
           .map(
             m => `<div class="card">
-      <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b><span class="acts">${m.recht ? `<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">Bearbeiten</button>` : ''}</span></div>
-      <span class="muted">${esc([m.ort, m.datum_von && fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '')].filter(Boolean).join(' · '))}${
-        m.leitung.filter(l => l.verantwortlich).length
-          ? ' · Verantwortlich: ' +
-            esc(
+      <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b></div>
+      <span class="muted">${esc(
+        [
+          zeitraum(m),
+          m.leitung.some(l => l.verantwortlich) &&
+            'Verantwortlich: ' +
               m.leitung
                 .filter(l => l.verantwortlich)
                 .map(l => l.name)
-                .join(', ')
-            )
-          : ''
-      }${m.archiviert ? ' · archiviert' : ''}</span>
+                .join(', '),
+          m.archiviert && 'archiviert'
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      )}</span>
       ${m.check && m.check[1] ? `<div class="ampel">${ampelPill(m.check[0] === m.check[1] ? 'gr' : 'ge', '✓ ' + m.check[0] + '/' + m.check[1])}</div>` : ''}
-      ${x.staende
-        .filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv))
-        .map(
-          s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
-        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
-        ${s.recht ? `<div class="acts">${!s.archiviert && stand(s.stand_id) ? `<button class="mini-btn" data-spl="${esc(s.stand_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
-        )
-        .join('')}
-      ${m.aendern ? `<button class="mini-btn" style="margin:0;align-self:flex-start" data-mned="${esc(m.markt_id)}">+ Stand</button>` : ''}</div>`
+      <div class="acts">${plan.has(m.markt_id) ? `<button class="mini-btn" data-mpl="${esc(m.markt_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">${I.edit} Bearbeiten</button></div></div>`
           )
           .join('') || listeLeer('Kein Markt')
-      }
-      <p class="muted" style="margin:0">★ verantwortlich</p>
-      <button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+      }${archivKnopf()}`;
     }),
-  leiste: () => '<button class="btn wide" data-neu>Neuer Markt</button>',
+  leiste: () => (R().markt ? '<button class="btn wide" data-neu>Neuer Markt</button>' : ''),
   bind: root => {
     const x = L.struktur || {};
-    root.querySelector('[data-neu]').addEventListener('click', () => {
-      ui.me = {
-        markt_id: '',
-        name: '',
-        ort: '',
-        datum_von: today(),
-        datum_bis: plusTag(today(), 1),
-        zeiten: [],
-        archiviert: false,
-        leitung: [],
-        leitungAlt: []
-      };
-      go('marktedit');
-    });
-    const ar = root.querySelector('[data-archiv]');
-    if (ar)
-      ar.addEventListener('click', () => {
-        ui.zeigeArchiv = !ui.zeigeArchiv;
-        render();
+    const n = root.querySelector('[data-neu]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.me = {
+          markt_id: '',
+          name: '',
+          datum_von: today(),
+          datum_bis: plusTag(today(), 1),
+          zeiten: [],
+          archiviert: false,
+          leitung: [],
+          leitungAlt: []
+        };
+        go('marktedit');
       });
-    root.querySelectorAll('[data-sted]').forEach(b =>
-      b.addEventListener('click', () => {
-        const s = x.staende.find(y => y.stand_id === b.dataset.sted);
-        if (s.recht) {
-          standDaten(s, 'struktur', x.personen);
-          go('standedit', true);
-        }
-      })
-    );
-    root
-      .querySelectorAll('[data-spl]')
-      .forEach(b => b.addEventListener('click', () => go('plan', { markt_id: (stand(b.dataset.spl) || {}).markt_id })));
-    root.querySelectorAll('[data-mned]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.neuMarkt = b.dataset.mned;
-        standDaten(null, 'struktur', x.personen);
-        go('standedit', true);
-      })
-    );
+    bindArchiv(root);
+    root.querySelectorAll('[data-mpl]').forEach(b => b.addEventListener('click', () => go('plan', { markt_id: b.dataset.mpl })));
     root.querySelectorAll('[data-mcp]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.mcp);
@@ -412,6 +395,68 @@ P.struktur = {
         go('marktedit');
       })
     );
+  }
+};
+/* Märkte, in denen man Stände sieht oder anlegen darf; gewählt bleibt ui.mz */
+function standMaerkte(x) {
+  const l = x.maerkte.filter(m => !m.archiviert && (m.aendern || x.staende.some(s => s.markt_id === m.markt_id)));
+  if (!l.some(m => m.markt_id === ui.mz)) ui.mz = (l.find(m => m.markt_id === (stand() || {}).markt_id) || l[0] || {}).markt_id;
+  return l;
+}
+P.staendeedit = {
+  key: 'struktur',
+  titel: 'Stände bearbeiten',
+  open: strukturLaden,
+  body: () =>
+    geladen('struktur', x => {
+      const l = standMaerkte(x),
+        m = l.find(y => y.markt_id === ui.mz);
+      if (!m) return listeLeer('Kein Markt');
+      const st = x.staende.filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv));
+      return `${l.length > 1 ? `<div class="chips daytabs">${l.map(y => `<button class="chip" data-mz="${esc(y.markt_id)}" aria-pressed="${y.markt_id === ui.mz}">${esc(y.name)}</button>`).join('')}</div>` : ''}
+      ${
+        st.length
+          ? `<div class="card">${st
+              .map(
+                s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
+        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
+        ${s.recht ? `<div class="acts"><button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
+              )
+              .join('')}</div>`
+          : listeLeer('Kein Stand')
+      }
+      <p class="muted" style="margin:0">★ verantwortlich</p>${archivKnopf()}`;
+    }),
+  leiste: () => {
+    const m = ((L.struktur && L.struktur.maerkte) || []).find(y => y.markt_id === ui.mz);
+    return m && m.aendern ? '<button class="btn wide" data-mned>Neuer Stand</button>' : '';
+  },
+  bind: root => {
+    const x = L.struktur || {};
+    bindArchiv(root);
+    root.querySelectorAll('[data-mz]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.mz = b.dataset.mz;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-sted]').forEach(b =>
+      b.addEventListener('click', () => {
+        standDaten(
+          x.staende.find(y => y.stand_id === b.dataset.sted),
+          'staende',
+          x.personen
+        );
+        go('standedit', true);
+      })
+    );
+    const n = root.querySelector('[data-mned]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.neuMarkt = ui.mz;
+        standDaten(null, 'staendeedit', x.personen);
+        go('standedit', true);
+      });
   }
 };
 /* Ampel je Stand: rot = keine Verantwortlichen oder heute niemand eingeteilt, gelb = Lücken oder offene Checkliste */
@@ -454,13 +499,12 @@ function meTage(m) {
 }
 P.marktedit = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: () => (ui.me.markt_id ? ui.me.name || 'Markt' : 'Neuer Markt'),
   body: () => {
     const m = ui.me,
       pers = (L.struktur && L.struktur.personen) || [];
     return `<div class="field"><label for="me-n">Name</label><input id="me-n" value="${esc(m.name)}"></div>
-      <div class="field"><label for="me-o">Ort</label><input id="me-o" value="${esc(m.ort)}"></div>
       <div class="formrow"><div class="field"><label for="me-v">Von</label><input type="date" id="me-v" value="${esc(m.datum_von)}"></div><div class="field"><label for="me-b">Bis</label><input type="date" id="me-b" value="${esc(m.datum_bis)}"></div></div>
       ${meTage(m)
         .map(
@@ -498,7 +542,6 @@ P.marktedit = {
       });
     const erfassen = () => {
       m.name = val(root, '#me-n');
-      m.ort = val(root, '#me-o');
       m.datum_von = val(root, '#me-v');
       m.datum_bis = val(root, '#me-b');
       m.zeiten.forEach(z => {
@@ -539,7 +582,7 @@ P.marktedit = {
         if (!r.ok) return;
         if (r.vorschlag) {
           toast('Vorschlag an die Verantwortlichen gesendet');
-          go('struktur');
+          go('maerkte');
           return;
         }
         if (R().markt === 'alle') {
@@ -552,7 +595,7 @@ P.marktedit = {
         }
         toast('Gespeichert');
         strukturLaden();
-        go('struktur');
+        go('maerkte');
         sync();
       })
     );
@@ -562,7 +605,7 @@ P.marktedit = {
 /* ---------- Markt kopieren ---------- */
 P.kopieren = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: 'Markt kopieren',
   body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
@@ -579,7 +622,7 @@ P.kopieren = {
         if (r.ok) {
           toast('Kopiert · ' + r.staende + ' Stände');
           strukturLaden();
-          go('struktur', { zurueck: true });
+          go('maerkte', { zurueck: true });
           sync();
         }
       })
@@ -700,7 +743,7 @@ async function bildVerkleinern(f, w, h, zuschneiden) {
 }
 P.produkt = {
   form: true,
-  eltern: () => ui.pe && ui.pe.eltern,
+  eltern: () => ui.pe && (ui.pe.eltern || (ui.service ? '~service' : null)),
   titel: () => (ui.pe.produkt_id ? 'Produkt bearbeiten' : 'Neues Produkt'),
   body: () => {
     const p = ui.pe,
@@ -925,10 +968,8 @@ P.produkt = {
         if (p.neuBild && r.bild) IMG['bilder:' + r.bild] = { url: p.neuBild, t: '' };
         if (R().produkte) nachAbgleich(produkteLaden);
         if (p.eltern) go(p.eltern, p.eltern === 'standedit' ? true : undefined);
-        else if (ui.service) {
-          ui.page = null;
-          render();
-        } else home();
+        else if (ui.service) zurueckZuProdukten();
+        else home();
         sync();
       })
     );
@@ -1432,7 +1473,7 @@ P.personenadmin = {
 /* ---------- Rückmeldungen ---------- */
 P.rueckmeldungen = {
   key: 'rueckmeldungen',
-  titel: 'Rückmeldungen',
+  titel: 'Rückmeldungen verwalten',
   open: () => {
     ui.rmBild = ui.rmBild || {};
     ui.rmFilter = ui.rmFilter || 'neu';
