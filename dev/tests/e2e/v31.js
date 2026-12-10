@@ -48,10 +48,10 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.locator('.lzort[data-lzst]').last().click({ force: true }); await W(1300);
   ok(await pg.evaluate(z => ui.page === 'lz_stand' && S.stand_id === z, st2), 'Leuchtpunkt: Stand wählen und hineinzoomen');
   await pg.evaluate(() => lzZu(2)); await W(1300);
-  const mk = await pg.locator('.lzobj').evaluateAll(l => l.map(x => x.dataset.lzk)); ok(['plan', 'struktur', 'auswertung'].every(k => mk.includes(k)), 'Markt: Gegenstände ' + mk.join(', '));
+  const mk = await pg.locator('.lzobj').evaluateAll(l => l.map(x => x.dataset.lzk)); ok(['plan', 'staendeedit', 'auswertung'].every(k => mk.includes(k)), 'Markt: Gegenstände ' + mk.join(', '));
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('05_verein');
   ok(await pg.locator('.lzort[data-lzmk]').count() >= 1, 'Märkte als Leuchtpunkte im Verein-Bild');
-  const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte'), 'Verein: ' + ve.join(', '));
+  const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte bearbeiten') && ve.includes('Märkte verwalten'), 'Verein: ' + ve.join(', '));
   await wisch('[data-lzkopf]', -160); await W(900); await shot('06_ich');
   ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
   ok(await pg.locator('.lzsch.ich').count() === 1 && await pg.locator('.lzsch:not(.ich)').count() >= 1 && await pg.locator('.lzhud .lzzier').count() >= 3, 'HUD mit Schildern, Rahmen und Werten');

@@ -97,24 +97,6 @@ function stornoEnqueue(id, still) {
     toast('Storniert');
   }
 }
-P.bons = {
-  titel: 'Meine Bons',
-  body: () => {
-    const can = stornoable();
-    const l = myBons().slice(0, 20);
-    return l.length ? l.map(b => bonKarte(b, can.includes(b.bon_id))).join('') : listeLeer('Noch keine Bons');
-  },
-  bind: root => {
-    bindConfirm(root, id => stornoEnqueue(id));
-    root.querySelectorAll('[data-bkorr]').forEach(x =>
-      x.addEventListener('click', () => {
-        ui.korr = { bon: S.bons.find(b => b.bon_id === x.dataset.bkorr), zurueck: 'bons' };
-        go('korrigieren');
-      })
-    );
-  }
-};
-
 /* ---------- Schichten: je Markt und Tag ganz oder mit Zeitfenster; den Stand legt die Leitung fest ---------- */
 /* Tage eines Markts ab heute */
 const marktTage = mid => marktZeiten(mid).filter(x => x.datum >= today());
@@ -156,7 +138,7 @@ P.schichten = {
       .map(z => {
         const e = meinEintrag(ui.sm, z.datum);
         return `<div class="tagkarte${e ? ' an' : ''}">
-        <button class="sorti" data-tg="${z.datum}" aria-pressed="${!!e}"><span><b>${tagKopf(z.datum)[0]}</b> <small class="muted">${tagKopf(z.datum)[1]}</small>${e && e.stand_id ? ` <span class="pill s">${esc(standName(e.stand_id))}</span>` : ''}</span><span class="schalter"></span></button>
+        <button class="sorti" data-tg="${z.datum}" aria-pressed="${!!e}"><span><b>${tagKopf(z.datum)[0]}</b> <small class="muted">${tagKopf(z.datum)[1]} · ${z.von}–${z.bis}</small>${e && e.stand_id ? ` <span class="pill s">${esc(standName(e.stand_id))}</span>` : ''}</span><span class="schalter"></span></button>
         ${
           e
             ? `<div class="seg mini"><button data-tz="${z.datum}|1" aria-pressed="${e.ganz}">Ganzer Tag</button><button data-tz="${z.datum}|0" aria-pressed="${!e.ganz}">Zeitfenster</button></div>
@@ -219,7 +201,7 @@ P.plan = {
   titel: 'Personalplan',
   open: data => {
     const l = planMaerkte();
-    ui.planVon = data && data.markt_id ? 'struktur' : data && data.zurueck ? ui.planVon : null;
+    ui.planVon = data && data.markt_id ? 'maerkte' : data && data.zurueck ? ui.planVon : null;
     if (data && data.markt_id) ui.pm = data.markt_id;
     if (!l.some(x => x.m.markt_id === ui.pm)) ui.pm = (l.find(x => x.m.markt_id === (stand() || {}).markt_id) || l[0] || { m: {} }).m.markt_id;
   },
@@ -339,7 +321,7 @@ OV.planzelle = {
     });
   }
 };
-/* Person hinzufügen: Antippen trägt für den ganzen Tag ein und öffnet den Eintrag */
+/* Person hinzufügen: Antippen trägt sofort für den ganzen Tag ein, die Liste bleibt offen */
 OV.planperson = {
   open: ({ datum }) => {
     ui.ppd = datum;
@@ -349,14 +331,20 @@ OV.planperson = {
     const m = MAERKTE().find(x => x.markt_id === ui.pm) || {};
     const da = new Set((D.schichten || []).filter(s => schichtMarkt(s) === ui.pm && s.datum === ui.ppd).map(s => s.benutzer_id));
     const personen = (D.personen || [])
-      .filter(p => (!m.gruppe_id || !p.gruppe_id || p.gruppe_id === m.gruppe_id) && !da.has(p.benutzer_id))
+      .filter(p => !m.gruppe_id || !p.gruppe_id || p.gruppe_id === m.gruppe_id)
       .sort((a, b) => a.name.localeCompare(b.name));
     return `<div class="menu">
       <div class="item pph"><span class="ic">${I.user}</span><input id="pp-p" placeholder="Platzhalter" aria-label="Platzhalter" autocapitalize="words" enterkeyhint="done"><button class="mini-btn" data-pp aria-label="Platzhalter eintragen">${I.plus}</button></div>
-      ${personen.map(p => `<button class="item" data-pb="${esc(p.benutzer_id)}"><span class="ic">${I.user}</span><span>${esc(p.name)}</span></button>`).join('')}</div>`;
+      ${personen
+        .map(p =>
+          da.has(p.benutzer_id)
+            ? `<button class="item drin" disabled><span class="ic">${I.check}</span><span>${esc(p.name)}</span></button>`
+            : `<button class="item" data-pb="${esc(p.benutzer_id)}"><span class="ic">${I.user}</span><span>${esc(p.name)}</span></button>`
+        )
+        .join('')}</div>`;
   },
   bind: root => {
-    const eintragen = (id, name) => {
+    const eintragen = (id, name) =>
       aktion('schicht_speichern', {
         schicht: {
           schicht_id: uid().replace(/-/g, '').slice(0, 10),
@@ -367,13 +355,20 @@ OV.planperson = {
           platzhalter: id ? '' : name
         }
       });
-      go('planzelle', { k: id ? 'b:' + id : 'p:' + name, datum: ui.ppd });
-    };
-    root.querySelectorAll('[data-pb]').forEach(b => b.addEventListener('click', () => eintragen(b.dataset.pb, '')));
+    root.querySelectorAll('[data-pb]').forEach(b =>
+      b.addEventListener('click', () => {
+        eintragen(b.dataset.pb, '');
+        render();
+      })
+    );
     const platzhalter = () => {
       const name = val(root, '#pp-p').replace(/\s+/g, ' ');
       if (name.length < 2) return toast('Name fehlt');
       eintragen('', name);
+      toast(name + ' eingetragen');
+      render();
+      const f = app.querySelector('#pp-p');
+      if (f) f.focus();
     };
     root.querySelector('[data-pp]').addEventListener('click', platzhalter);
     root.querySelector('#pp-p').addEventListener('keydown', e => {
@@ -472,7 +467,8 @@ P.hinweise = {
         : '')
     );
   },
-  leiste: () => (darfSchreiben() ? '<button class="btn ghost wide" data-go="rundschreiben">Nachricht schreiben</button>' : ''),
+  leiste: () =>
+    `${darfSchreiben() ? '<button class="btn ghost" style="flex:1" data-go="rundschreiben">Nachricht schreiben</button>' : ''}<button class="btn ghost" style="flex:1" data-go="feedback">Rückmeldung schreiben</button>`,
   bind: root => {
     root.querySelectorAll('[data-fr]').forEach(b =>
       b.addEventListener('click', () => {
@@ -1319,7 +1315,6 @@ P.profil = {
     const n = meineAufgaben().length;
     return `<p class="muted" style="margin:0">${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</p>
       <div class="menu">
-        ${item('bons', I.receipt, 'Meine Bons')}
         ${item('schichten', I.clock, 'Meine Schichten')}
         ${n ? item('aufgaben', I.list, 'Meine Aufgaben', `<span class="dbadge">${n}</span>`) : ''}
         ${meineProdukte().length ? item('~meine', I.tag, 'Meine Produkte') : ''}
@@ -1327,9 +1322,8 @@ P.profil = {
       </div>
       <div class="menu">
         ${item('anzeige', I.eye, 'Anzeige')}
-        ${item('feedback', I.chat, 'Rückmeldung')}
-        ${item('~logout', I.out, 'Abmelden')}
-      </div>`;
+      </div>
+      <button class="mini-btn abmelden" data-pz="~logout">Abmelden</button>`;
   },
   bind: root =>
     root.querySelectorAll('[data-pz]').forEach(b =>
@@ -1337,9 +1331,8 @@ P.profil = {
         const k = b.dataset.pz;
         if (k === '~meine') return produkteOeffnen('meine');
         if (k === '~logout') {
-          if (VORSCHAU) return uebungBeenden(false);
-          if (S.queue.length && !confirmLogout()) return;
-          return logout();
+          if (!confirmLogout()) return;
+          return VORSCHAU ? uebungBeenden(false) : logout();
         }
         go(k);
       })
@@ -1348,6 +1341,7 @@ P.profil = {
 
 P.feedback = {
   form: true,
+  eltern: 'hinweise',
   verwerfen: () => {
     ui.fb = null;
   },
@@ -1405,7 +1399,7 @@ P.feedback = {
       });
       ui.fb = null;
       ui.dirty = false;
-      home();
+      go('hinweise');
       toast('Gesendet');
     });
   }

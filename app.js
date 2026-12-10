@@ -844,7 +844,11 @@ function render() {
   if (!S.user) return renderStart();
   if (S.user.status === 'gesperrt') return renderInfo('Zugang gesperrt');
   if (!D) return renderErsteDaten();
-  if (GRUPPEN_L().length && !S.user.gruppe_id && !(kann('admin') && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
+  if (
+    GRUPPEN_L().length &&
+    !S.user.gruppe_id &&
+    !(kann('admin') && ['einstellungen', 'personen', 'maerkte', 'staendeedit', 'marktedit'].includes(ui.page))
+  )
     return renderGruppeWaehlen();
   if (S.stand_id && !stand()) S.stand_id = null;
   if (ui.page && (!P[ui.page] || (P[ui.page].stand && !S.stand_id))) ui.page = null;
@@ -983,7 +987,10 @@ function seite(name) {
     root => {
       const s = root.querySelector('.page');
       const b = s.querySelector('[data-back]');
-      if (b) b.addEventListener('click', () => verlassen(() => (eltern === 'kasse' ? home() : go(eltern, { zurueck: true }))));
+      if (b)
+        b.addEventListener('click', () =>
+          verlassen(() => (eltern === 'kasse' ? home() : eltern === '~service' ? zurueckZuProdukten() : go(eltern, { zurueck: true })))
+        );
       s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
       aenderungMerken(s, name);
       if (p.bind) p.bind(s);
@@ -1185,16 +1192,14 @@ function gruppen() {
   const andere = STAENDE().filter(x => (leitet(x.stand_id) || darfStand(x.stand_id)) && x.stand_id !== sid);
   const markt = [
     planMaerkte().length && ['plan', I.users, 'Personalplan'],
-    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['struktur', I.pin, 'Märkte & Stände'],
+    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['staendeedit', I.pin, 'Stände bearbeiten'],
     kann('auswertung') && ['auswertung', I.chart, 'Auswertung']
   ].filter(Boolean);
-  const verein = r.admin
-    ? [
-        ['rundschreiben', I.chat, 'Nachricht an alle'],
-        ['rueckmeldungen', I.chat, 'Rückmeldungen'],
-        ['einstellungen', I.gear, 'Einstellungen']
-      ]
-    : [];
+  const verein = [
+    darfMaerkte() && ['maerkte', I.cal, 'Märkte verwalten'],
+    r.admin && ['rueckmeldungen', I.chat, 'Rückmeldungen verwalten'],
+    r.admin && ['einstellungen', I.gear, 'Einstellungen']
+  ].filter(Boolean);
   return [
     { items: [['kasse', I.cart, 'Kasse']] },
     {
@@ -1209,7 +1214,7 @@ function gruppen() {
       ].filter(t => t.items.length)
     },
     { items: [(kann('vergeben') || kann('einladen') || r.admin) && ['personen', I.users, 'Personen & Rechte']].filter(Boolean) },
-    { items: [r.produkte && ['~produkte', I.tag, 'Produkte']].filter(Boolean) }
+    { items: [r.produkte && ['~produkte', I.tag, 'Produkte bearbeiten']].filter(Boolean) }
   ].filter(g => (g.teile ? g.teile.length : g.items.length));
 }
 function eintragX(i) {
@@ -1261,7 +1266,9 @@ function bindDrawer(gedockt) {
   if (DEMO) bindDemo(nav);
 }
 function confirmLogout() {
-  return window.confirm(S.queue.length + ' Einträge sind noch nicht übertragen. Sie werden weiter übertragen. Abmelden?');
+  return window.confirm(
+    (S.queue.length ? S.queue.length + (S.queue.length === 1 ? ' Eintrag ist' : ' Einträge sind') + ' noch nicht übertragen. ' : '') + 'Abmelden?'
+  );
 }
 function standWaehlen(id) {
   if (S.stand_id !== id) {
@@ -1416,17 +1423,17 @@ function tourSchritte() {
     ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
-    ['.bellbtn', 'Glocke: Nachrichten und Bestätigungen.'],
-    ['.profbtn', 'Dein Bereich: Bons, Schichten, Anzeige, Abmelden.'],
+    ['.bellbtn', 'Glocke: Nachrichten, Bestätigungen und Rückmeldung schreiben.'],
+    ['.profbtn', 'Dein Bereich: Schichten, Stand wählen, Anzeige, Abmelden.'],
     [
       '[data-burger], .drawer.docked',
       'Menü: ' +
         [
           'Kasse',
           (r.plan || r.bons || r.stand || r.markt) && 'Stand und Markt',
-          r.admin && 'Verein',
+          (r.admin || darfMaerkte()) && 'Verein',
           (r.vergeben || r.einladen) && 'Personen & Rechte',
-          r.produkte && 'Produkte'
+          r.produkte && 'Produkte bearbeiten'
         ]
           .filter(Boolean)
           .join(', ') +
@@ -1626,7 +1633,7 @@ async function renderRegistrierung(token, err) {
 }
 function renderInfo(text) {
   app.innerHTML = `<div class="screen"><div class="start"><h1>${esc(text)}</h1><button class="btn ghost wide" id="lo">Abmelden</button></div></div>`;
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 function renderErsteDaten() {
   app.innerHTML = `<div class="screen"><div class="start">${loginKopf()}
@@ -1634,7 +1641,7 @@ function renderErsteDaten() {
     <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
   const rt = document.getElementById('rt');
   if (rt) rt.addEventListener('click', () => sync());
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* Erste Anmeldung nach Einführung der Stämme: einmal selbst zuordnen */
@@ -1658,7 +1665,7 @@ function renderGruppeWaehlen() {
       })
     )
   );
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* ---------- Auf den Startbildschirm (sonst löscht Safari nach 7 Tagen die Daten) ---------- */
@@ -1730,6 +1737,16 @@ P.staende = {
 
 /* ---------- Kasse ---------- */
 /* Produkte (alle) und Meine Produkte: gleiche Kacheln wie die Kasse, Antippen bearbeitet */
+/* Aus „Produkt bearbeiten“ zurück in die Produktübersicht: Kategorie, Suche und Position bleiben */
+function zurueckZuProdukten() {
+  ui.page = null;
+  ui.overlay = null;
+  ui.dirty = false;
+  try {
+    history.pushState({ page: null }, '');
+  } catch (e) {}
+  render();
+}
 function produkteOeffnen(art) {
   ui.service = art;
   ui.page = null;

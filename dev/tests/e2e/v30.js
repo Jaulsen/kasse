@@ -4,6 +4,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   const br = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome' });
   const ctx = await br.newContext({ viewport: { width: 390, height: 820 } });
   const pg = await ctx.newPage();
+  const dialoge = []; pg.on('dialog', d => { dialoge.push(d.message()); d.accept(); });
   const errs = []; pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   const t = new Date(); t.setHours(12, 0, 0, 0); await pg.clock.install({ time: t });
   const W = ms => pg.waitForTimeout(ms || 300);
@@ -28,12 +29,13 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.click('[data-burger]'); await W(); await shot('02_menu_helfer');
   ok(await pg.locator('.drawer [data-dgo="personen"]').count() === 0 && await pg.locator('.drawer [data-produkte]').count() === 0, 'Helfer: kein Personal/Produkte im Menü');
   await pg.click('.drawer .dhead'); await W(); await shot('03_profil');
-  ok(await pg.locator('[data-pz="bons"]').count() === 1 && await pg.locator('[data-pz="~logout"]').count() === 1, 'Profil mit persönlichen Punkten');
+  ok(await pg.locator('[data-pz="bons"]').count() === 0 && await pg.locator('[data-pz="feedback"]').count() === 0 && await pg.locator('.mini-btn.abmelden').count() === 1, 'Profil ohne Meine Bons/Rückmeldung, Abmelden klein');
   // Meine Schichten: Märkte, dann Tage
   await pg.click('[data-pz="schichten"]'); await W(); await shot('04_maerkte');
   ok(await pg.locator('[data-sm]').count() === 1, 'Erst die Märkte');
   await pg.click('[data-sm]'); await W(); await shot('04a_tage');
   ok(await pg.locator('.tagkarte').count() === 2 && await pg.locator('.tagkarte.an').count() === 2, 'Dann die Tage, beide eingetragen');
+  ok(/\d\d:\d\d–\d\d:\d\d/.test(await pg.locator('.tagkarte').first().innerText()), 'Marktzeiten bei den Tagen');
   await pg.locator('.tagkarte').nth(1).locator('[data-tz$="|0"]').click(); await W(); await idle(); await W();
   ok(await pg.locator('.tagkarte').nth(1).locator('input[type=time]').count() === 2, 'Zeitfenster je Tag');
   await pg.locator('.tagkarte').nth(1).locator('[data-tg]').click(); await W(); await idle(); await W();
@@ -47,16 +49,26 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.click('.grid .tile'); await W();
   ok(await pg.evaluate(() => ui.overlay === 'info' && cartCount() === 0), 'Antippen zeigt Infos');
   await pg.evaluate(() => closeOverlay()); await W();
+  await pg.evaluate(() => go('hinweise')); await W();
+  ok(await pg.locator('.pbar [data-go="feedback"]').count() === 1 && await pg.locator('.pbar [data-go="rundschreiben"]').count() === 0, 'Helfer: Rückmeldung in den Nachrichten');
   await pg.evaluate(() => go('profil')); await W(); await pg.click('[data-pz="~logout"]'); await pg.waitForSelector('[data-vr]');
-  ok(true, 'Abmelden führt zur Rollenwahl');
+  ok(dialoge.length === 1 && /Abmelden/.test(dialoge[0]), 'Abmelden mit Rückfrage, dann Rollenwahl');
   // Admin
   await start('Admin');
   await pg.click('[data-burger]'); await W(); await shot('05_menu_admin');
   const labels = await pg.locator('.drawer .ditem span:nth-child(2)').allTextContents();
-  ok(['Kasse', 'Personalplan', 'Märkte & Stände', 'Auswertung', 'Einstellungen', 'Personen & Rechte', 'Produkte'].every(x => labels.includes(x)), 'Admin-Menü: ' + labels.join(', '));
-  ok(!labels.includes('Heute am Stand') && !labels.includes('Meine Bons'), 'Heute am Stand weg, Persönliches nicht im Menü');
+  ok(['Kasse', 'Personalplan', 'Stände bearbeiten', 'Auswertung', 'Märkte verwalten', 'Rückmeldungen verwalten', 'Einstellungen', 'Personen & Rechte', 'Produkte bearbeiten'].every(x => labels.includes(x)), 'Admin-Menü: ' + labels.join(', '));
+  ok(!['Heute am Stand', 'Meine Bons', 'Nachricht an alle', 'Märkte & Stände'].some(x => labels.includes(x)), 'Entfallene Menüpunkte weg');
   await pg.click('.drawer [data-produkte]'); await W(800); await shot('06_produkte');
   ok(await pg.locator('.banner.svc').count() === 1 && await pg.locator('[data-neuprod]').count() === 1, 'Produkte als eigener Bereich');
+  const kat = await pg.locator('.filters .chip').nth(1).innerText();
+  await pg.locator('.filters .chip').nth(1).click(); await W();
+  await pg.evaluate(() => { const g = document.getElementById('gw'); g.scrollTop = 40; }); await W();
+  const top = await pg.evaluate(() => document.getElementById('gw').scrollTop);
+  await pg.locator('.grid .tile').first().click(); await W(600);
+  ok(await pg.evaluate(() => ui.page === 'produkt'), 'Produkt bearbeiten offen');
+  await pg.click('[data-back]'); await W(600);
+  ok(await pg.evaluate(k => !ui.page && ui.service === 'alle' && ui.kat === k, kat) && (await pg.evaluate(() => document.getElementById('gw').scrollTop)) === top, 'Zurück an dieselbe Stelle');
   await pg.click('[data-endsvc]'); await W();
   ok(await pg.evaluate(() => !ui.service) && await pg.locator('[data-neuprod]').count() === 0, 'Kasse ohne Produktfunktionen');
   // Personen & Rechte
@@ -92,22 +104,28 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.locator('.ptab tbody tr:not(.padd)').first().locator('.pz').first().click(); await W(); await shot('13_zelle');
   await pg.click('#pzs [data-s]:nth-child(2)'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
   ok(await pg.locator('.ptab tbody tr:not(.padd)').first().locator('.pz').first().locator('small').count() === 1, 'Stand zugeordnet');
-  await pg.locator('[data-padd]').nth(1).click(); await W(); await shot('14_hinzufuegen');
+  const vorher = await pg.locator('.pz.ganz, .pz.teil').count();
+  await pg.locator('[data-padd]').nth(1).click(); await W();
   ok(await pg.locator('[data-pb]').count() >= 1 && await pg.locator('#pp-p').count() === 1, 'Hinzufügen: Personenliste mit Platzhalter-Feld');
-  await pg.fill('#pp-p', 'Ole'); await pg.press('#pp-p', 'Enter'); await W();
-  ok(await pg.locator('#pzz').count() === 1, 'Nach dem Eintragen gleich bearbeiten');
-  await pg.click('#pzz [data-g="0"]'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
-  ok(await pg.locator('.pz.teil', { hasText: 'Ole' }).count() === 1, 'Platzhalter mit Zeitfenster');
-  const vorher = await pg.locator('.pz.ganz').count();
-  await pg.locator('[data-padd]').first().click(); await W(); await pg.locator('[data-pb]').first().click(); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
-  ok(await pg.locator('.pz.ganz').count() === vorher + 1, 'Person antippen: ganzer Tag eingetragen');
+  const drin = await pg.locator('.item.drin').count();
+  await pg.locator('[data-pb]').first().click(); await W(); await pg.locator('[data-pb]').first().click(); await W();
+  await pg.fill('#pp-p', 'Ole'); await pg.press('#pp-p', 'Enter'); await W(); await shot('14_hinzufuegen');
+  ok(await pg.evaluate(() => ui.overlay === 'planperson') && await pg.locator('.item.drin').count() === drin + 2, 'Sofort eingetragen, Liste bleibt offen, Eingetragene markiert');
+  await pg.click('.sheet [data-close]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.pz.ganz, .pz.teil').count() === vorher + 3 && await pg.locator('.pz.ganz', { hasText: 'Ole' }).count() === 1, 'Ganzer Tag im Plan');
+  await pg.locator('.pz.ganz', { hasText: 'Ole' }).click(); await W(); await pg.click('#pzz [data-g="0"]'); await W(); await pg.click('[data-x="ok"]'); await W(); await idle(); await W(400);
+  ok(await pg.locator('.pz.teil', { hasText: 'Ole' }).count() === 1, 'Bearbeiten über die Zelle');
   // Märkte: Zeiten je Markttag, Bis folgt auf Von
-  await pg.evaluate(() => go('struktur')); await pg.waitForSelector('[data-med]'); await pg.locator('[data-med]').first().click(); await W();
+  await pg.evaluate(() => go('maerkte')); await pg.waitForSelector('[data-med]'); await W(); await shot('15a_maerkte');
+  ok(await pg.locator('[data-mpl]').count() >= 1 && await pg.locator('[data-sted]').count() === 0, 'Märkte verwalten: Personalplanung am Markt, keine Stände');
+  await pg.locator('[data-med]').first().click(); await W();
+  ok(await pg.locator('#me-o').count() === 0, 'Ohne Ort');
   ok(await pg.locator('.zrow').count() === 2, 'Zeiten je Markttag');
   const von = await pg.inputValue('#me-v');
   await pg.fill('#me-v', new Date(new Date(von + 'T12:00:00').getTime() + 864e5).toLocaleDateString('sv-SE')); await pg.dispatchEvent('#me-v', 'change'); await W(); await shot('15_markt');
   ok(await pg.inputValue('#me-b') === new Date(new Date(von + 'T12:00:00').getTime() + 2 * 864e5).toLocaleDateString('sv-SE'), 'Bis = Von + 1 Tag');
-  await pg.evaluate(() => go('struktur')); await W();
+  await pg.evaluate(() => go('staendeedit')); await pg.waitForSelector('[data-sted]'); await W(); await shot('15b_staende');
+  ok(await pg.locator('[data-sted]').count() === 2 && await pg.locator('[data-mned]').count() === 1, 'Stände bearbeiten im Markt');
   // Standleitung
   await start('Standleitung');
   await pg.click('[data-burger]'); await W(); await shot('13_menu_sl');

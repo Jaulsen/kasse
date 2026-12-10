@@ -12,11 +12,12 @@ const LZ_SEITE = {
   standedit: 1,
   preise: 1,
   plan: 2,
-  struktur: 2,
+  staendeedit: 2,
   marktedit: 2,
   kopieren: 2,
   auswertung: 2,
   rundschreiben: 3,
+  maerkte: 3,
   rueckmeldungen: 3,
   einstellungen: 3,
   kategorien: 3,
@@ -26,7 +27,6 @@ const LZ_SEITE = {
   lasttest: 3,
   saison: 3,
   produkt: 3,
-  bons: 4,
   schichten: 4,
   aufgaben: 4,
   anzeige: 4,
@@ -77,7 +77,7 @@ const LZ_OBJ = {
   ],
   markt: [
     ['plan', [3.08, 65.44, 34.7, 18.01], 'markt_personen'],
-    ['struktur', [54.1, 21.25, 42.99, 23.54], 'markt_kran'],
+    ['staendeedit', [54.1, 21.25, 42.99, 23.54], 'markt_kran'],
     ['auswertung', [62.99, 70.1, 19.91, 6.24], 'markt_geld']
   ]
 };
@@ -157,12 +157,10 @@ function lzKacheln(i) {
   if (i === 4) {
     const n = meineAufgaben().length;
     return [
-      ['bons', I.receipt, 'Meine Bons'],
       ['schichten', I.cal, 'Meine Schichten'],
       n && ['aufgaben', I.list, 'Meine Aufgaben', n],
       meineProdukte().length && ['~meine', I.tag, 'Meine Produkte'],
       ['anzeige', I.eye, 'Anzeige'],
-      ['feedback', I.chat, 'Rückmeldung'],
       ['~logout', I.out, 'Abmelden']
     ].filter(Boolean);
   }
@@ -581,9 +579,8 @@ function lzKachelKlick(k, e) {
   if (k === '~produkte') return produkteOeffnen('alle');
   if (k === '~meine') return produkteOeffnen('meine');
   if (k === '~logout') {
-    if (VORSCHAU) return uebungBeenden(false);
-    if (S.queue.length && !confirmLogout()) return;
-    return logout();
+    if (!confirmLogout()) return;
+    return VORSCHAU ? uebungBeenden(false) : logout();
   }
   ui.lzQ = { seite: k, e: e != null ? e : lzEbene() };
   go(k);
