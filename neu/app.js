@@ -835,7 +835,7 @@ function render() {
   save();
   const lz = modern();
   const gedockt = !lz && !!(S.user && D && S.user.status === 'aktiv' && dock());
-  const lzk = lz ? ' ui-modern' + lzFxKlassen() : '';
+  const lzk = lz ? ' ui-modern' + lzFxKlassen() + (ui.page && LZ.indexOf(ui.page) > 0 ? ' lzvoll' : '') : '';
   app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
   document.body.classList.toggle('lzbody', lz);
   if (!lz) ui.lzGross = null;

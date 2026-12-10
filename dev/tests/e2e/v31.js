@@ -38,7 +38,9 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.evaluate(() => ui.page === 'lz_stand'), 'Wischen im Bild: Ebene Stand');
   ok(await pg.evaluate(() => document.querySelectorAll('.lzszene').length) > 1, 'Kamerafahrt: zwei Bilder während des Wechsels');
   await W(1200); ok(await pg.evaluate(() => document.querySelectorAll('[data-lzkopf] .lzszene').length) === 1, 'Nach der Fahrt nur noch das Zielbild');
-  ok(await pg.evaluate(() => [...document.querySelectorAll('.lzbuehne img')].every(i => i.complete && i.naturalWidth > 1000)), 'Foto geladen');
+  ok(await pg.evaluate(() => [...document.querySelectorAll('.lzdrift > img:first-child')].every(i => i.complete && i.naturalWidth >= 1170)), 'Foto geladen');
+  ok(await pg.evaluate(() => document.querySelector('.lzkopf.voll') && document.querySelector('.lzkopf').offsetHeight > 500), 'Stand: Vollbild-Szene');
+  ok(await pg.locator('.lzobj').count() === 4 && await pg.locator('.lzkontur').count() === 4, 'Stand: vier Gegenstände mit Kontur (Admin)');
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('04_markt');
   ok(await pg.evaluate(() => ui.page === 'lz_markt'), 'Ebene Markt');
   ok(await pg.locator('.lzort[data-lzst]').count() >= 1, 'Stände als Leuchtpunkte im Markt-Bild');
@@ -46,14 +48,14 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.locator('.lzort[data-lzst]').last().click({ force: true }); await W(1300);
   ok(await pg.evaluate(z => ui.page === 'lz_stand' && S.stand_id === z, st2), 'Leuchtpunkt: Stand wählen und hineinzoomen');
   await pg.evaluate(() => lzZu(2)); await W(1300);
-  const mk = await pg.locator('.lzkachel .t').allTextContents(); ok(mk.includes('Personalplan') && mk.includes('Auswertung'), 'Markt: ' + mk.join(', '));
+  const mk = await pg.locator('.lzobj').evaluateAll(l => l.map(x => x.dataset.lzk)); ok(['plan', 'struktur', 'auswertung'].every(k => mk.includes(k)), 'Markt: Gegenstände ' + mk.join(', '));
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('05_verein');
   ok(await pg.locator('.lzort[data-lzmk]').count() >= 1, 'Märkte als Leuchtpunkte im Verein-Bild');
   const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte'), 'Verein: ' + ve.join(', '));
   await wisch('[data-lzkopf]', -160); await W(900); await shot('06_ich');
   ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
-  ok(await pg.locator('.lzhudpanel').count() === 1 && await pg.locator('.lztag').count() >= 1 && await pg.locator('.lzhudsvg polygon').count() >= 1, 'HUD mit Zonen und Werten');
-  ok((await pg.locator('.lzhudpanel').textContent()).includes('Umsatz'), 'HUD: Umsatz für Admin');
+  ok(await pg.locator('.lzsch.ich').count() === 1 && await pg.locator('.lzsch:not(.ich)').count() >= 1 && await pg.locator('.lzhud .lzzier').count() >= 3, 'HUD mit Schildern, Rahmen und Werten');
+  ok((await pg.locator('.lzsch.ich').textContent()).includes('Umsatz'), 'HUD: Umsatz für Admin');
   await wisch('[data-lzkopf]', 160); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurückwischen');
   // Unterseite: schmale Bildleiste, Zurück zur Ebene
   await pg.click('[data-lzk="einstellungen"]'); await W(); await shot('07_einstellungen');
@@ -102,7 +104,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.locator('.top').count() === 1 && await pg.evaluate(() => !app.classList.contains('ui-modern')), 'Zurück zu Klassisch');
   // Herkunft bestimmt die Ebene: Meine Schichten aus Stand bleibt in Stand, aus Mein Bereich in Mein Bereich
   await pg.evaluate(() => { S.ui = 'modern'; const s = STAENDE().find(x => leitet(x.stand_id)); if (s) lzStandSetzen(s.stand_id); go('lz_stand'); }); await W();
-  await pg.click('[data-lzk="schichten"]'); await W();
+  await pg.click('[data-lzk="schichten"]', { force: true }); await W();
   ok(await pg.evaluate(() => lzEbene() === 1), 'Schichten aus Stand: Ebene Stand');
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_stand'), 'Zurück aus Schichten -> Stand');
   await pg.evaluate(() => go('lz_ich')); await W(); await pg.click('[data-lzk="schichten"]'); await W();
@@ -128,14 +130,14 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   if (await pg.locator('[data-stand]').count()) { await pg.locator('[data-stand]').first().click(); await W(); }
   ok(await pg.evaluate(() => lzEbenen().join() === (lzStaende(lzMarkt()).length > 1 ? '0,1,2' : '0,1') + (lzMaerkte().length > 1 ? ',3' : '') + ',4'), 'Helfer: Markt/Verein nur zur Auswahl');
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('12_helfer_stand');
-  ok(await pg.locator('[data-lzk="schichten"]').count() === 1, 'Helfer: Schichten auf der Ebene Stand');
+  ok(await pg.locator('[data-lzk="schichten"]').count() === 1 && await pg.locator('.lzobj').count() === 1, 'Helfer: nur Schichten (Kalender) auf der Ebene Stand');
   if (await pg.evaluate(() => lzEbenen().includes(2))) {
     await wisch('[data-lzkopf]', -160); await W(1200); await shot('12b_helfer_markt');
-    ok(await pg.locator('.lzkachel[data-lzst]').count() > 1 && await pg.locator('[data-lzk="plan"]').count() === 0, 'Helfer: Markt zeigt nur die Stände zur Wahl');
+    ok(await pg.locator('.lzort[data-lzst]').count() > 1 && await pg.locator('[data-lzk="plan"]').count() === 0, 'Helfer: Markt zeigt nur die Stände zur Wahl');
     ok(await pg.locator('.lzhud').count() === 0, 'Helfer: Markt ohne HUD');
   }
   await pg.evaluate(() => go('lz_ich')); await W(900);
-  ok(!(await pg.locator('.lzhudpanel').textContent()).includes('Umsatz'), 'HUD: kein Umsatz ohne Recht');
+  ok(!(await pg.locator('.lzsch.ich').textContent()).includes('Umsatz'), 'HUD: kein Umsatz ohne Recht');
   // Effekte einzeln abschalten
   await pg.evaluate(() => go('anzeige')); await W();
   ok(await pg.locator('[data-lzfx]').count() === 4, 'Effekte einzeln schaltbar');
