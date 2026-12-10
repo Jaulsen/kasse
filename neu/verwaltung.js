@@ -140,7 +140,7 @@ P.standedit = {
       ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
       ${
         se.stand_id
-          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Checkliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
+          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Aufgabenliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
         ${darfMarkt(se.markt_id) ? (ui.confirm === 'arch' ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>` : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>') : ''}`
           : ''
       }`;
@@ -527,7 +527,7 @@ P.marktedit = {
           : ''
       }
       ${m.markt_id ? verantwHtml('markt', m.markt_id) : ''}
-      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Checkliste</span></button></div>` : ''}
+      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Aufgabenliste</span></button></div>` : ''}
       ${m.markt_id ? `<label class="check"><input type="checkbox" id="me-a" ${m.archiviert ? 'checked' : ''}> Archiviert</label>` : ''}`;
   },
   leiste: () => `<button class="btn wide" data-spe>${!ui.me.markt_id || darfMarkt(ui.me.markt_id) ? 'Speichern' : 'Änderung vorschlagen'}</button>`,
@@ -607,7 +607,7 @@ P.kopieren = {
   form: true,
   eltern: 'maerkte',
   titel: 'Markt kopieren',
-  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
+  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Aufgabenlisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
     <div class="field"><label for="kp-d">Erster Markttag</label><input type="date" id="kp-d" value="${esc(ui.kp.datum_von)}"></div>`,
   leiste: () => '<button class="btn wide" data-kp>Kopieren</button>',
@@ -1749,7 +1749,7 @@ OV.umbenennen = {
           teile = [
             z.schichten && z.schichten + (z.schichten === 1 ? ' Schicht zur Bestätigung' : ' Schichten zur Bestätigung'),
             z.produkte && z.produkte + (z.produkte === 1 ? ' Produkt' : ' Produkte'),
-            z.punkte && z.punkte + ' Checklisten-Punkte'
+            z.punkte && z.punkte + ' Aufgaben'
           ].filter(Boolean);
         ui.overlay = null;
         render();

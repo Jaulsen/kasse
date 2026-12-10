@@ -713,7 +713,7 @@ P.checkliste = {
     return !!ui.ckForm;
   },
   eltern: () => ui.ck && ui.ck.eltern,
-  titel: () => 'Checkliste · ' + zielName(checkZiel()),
+  titel: () => 'Aufgabenliste · ' + zielName(checkZiel()),
   open: data => {
     if (data && data.art) ui.ck = data;
     else if (!(data && data.zurueck)) ui.ck = { art: 'stand', ref: S.stand_id };
@@ -734,10 +734,10 @@ P.checkliste = {
       <div class="ckt"${darf ? ` data-ced="${esc(c.punkt_id)}" role="button" tabindex="0"` : ''}><b>${esc(c.text)}</b><small>${[c.zustaendig && c.zustaendig + (c.platzhalter ? ' (Platzhalter)' : ''), c.faellig && 'bis ' + fmtDate(c.faellig), c.erledigt && c.erledigt_von && '✓ ' + c.erledigt_von].filter(Boolean).map(esc).join(' · ')}</small></div></div>`;
     return `${l.length ? `<div class="prog"><span style="width:${(((l.length - offen) / l.length) * 100).toFixed(0)}%"></span></div><p class="muted" style="margin:0">${l.length - offen} von ${l.length} erledigt</p>` : ''}
       ${ui.ckForm && !ui.ckForm.punkt_id ? punktForm() : ''}
-      ${l.map(zeile).join('') || listeLeer('Noch keine Punkte')}
+      ${l.map(zeile).join('') || listeLeer('Noch keine Aufgaben')}
       ${darf ? `<div class="acts" style="margin-top:6px"><select id="ck-v" aria-label="Vorlage">${optionen([['', 'Vorlage anwenden …']].concat((D.vorlagen || []).map(v => [v.vorlage_id, v.name + (v.typ === 'global' ? ' · global' : '')])), '')}</select><button class="mini-btn" data-go="vorlagen">Vorlagen</button></div>` : '<p class="muted">Ändern dürfen nur die Verantwortlichen.</p>'}`;
   },
-  leiste: () => (darfCheck(checkZiel()) && !ui.ckForm ? '<button class="btn wide" data-neu>Punkt hinzufügen</button>' : ''),
+  leiste: () => (darfCheck(checkZiel()) && !ui.ckForm ? '<button class="btn wide" data-neu>Aufgabe hinzufügen</button>' : ''),
   bind: root => {
     const z = checkZiel();
     const n = root.querySelector('[data-neu]');
@@ -768,7 +768,7 @@ P.checkliste = {
         tue(v, async () => {
           const r = await call({ aktion: 'vorlage_anwenden', art: z.art, ref_id: z.ref, vorlage_id: id }, true);
           if (r.ok) {
-            toast(r.anzahl + ' Punkte übernommen');
+            toast(r.anzahl + ' Aufgaben übernommen');
             await sync();
             render();
           }
@@ -777,6 +777,37 @@ P.checkliste = {
     const f = root.querySelector('.pform');
     if (f) bindPunktForm(f, z);
   }
+};
+/* Markt einer Aufgabenliste: Tage im Kalender markieren, Abstand zum Beginn */
+const ckMarkt = z => (z.art === 'markt' ? z.ref : (stand(z.ref) || {}).markt_id);
+const tageZwischen = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+function abstandText(datum, mid) {
+  const t = marktZeiten(mid);
+  if (!datum || !t.length) return '';
+  const n = tageZwischen(datum, t[0].datum);
+  return n > 0 ? n + (n === 1 ? ' Tag' : ' Tage') + ' vor Beginn' : t.some(x => x.datum === datum) ? 'Markttag' : n < 0 ? 'nach Beginn' : '';
+}
+/* Monatskalender: Markttage grün, gewählter Tag blau */
+function kalHtml(monat, sel, mid) {
+  const tage = new Set(marktZeiten(mid).map(z => z.datum));
+  const erster = new Date(monat + '-01T12:00:00'),
+    vor = (erster.getDay() + 6) % 7,
+    n = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
+  const zellen = [];
+  for (let i = 0; i < vor; i++) zellen.push('<span></span>');
+  for (let i = 1; i <= n; i++) {
+    const d = monat + '-' + String(i).padStart(2, '0');
+    const k = [tage.has(d) && 'markt', d === sel && 'sel', d === today() && 'heute', d < today() && 'vorbei'].filter(Boolean).join(' ');
+    zellen.push(`<button type="button" class="${k}" data-kd="${d}">${i}</button>`);
+  }
+  return `<div class="kal"><div class="kalkopf"><button type="button" class="mini-btn" data-km="-1" aria-label="Voriger Monat">‹</button><b>${erster.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b><button type="button" class="mini-btn" data-km="1" aria-label="Nächster Monat">›</button></div>
+    <div class="kalgrid">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(t => `<small>${t}</small>`).join('')}${zellen.join('')}</div>
+    <button type="button" class="mini-btn" data-kd="">Ohne Datum</button></div>`;
+}
+const plusMonat = (m, n) => {
+  const d = new Date(m + '-15T12:00:00');
+  d.setMonth(d.getMonth() + n);
+  return d.toLocaleDateString('sv-SE').slice(0, 7);
 };
 function punktForm() {
   const d = ui.ckForm,
@@ -790,14 +821,14 @@ function punktForm() {
         ? `<div class="field"><select id="pk-b" aria-label="Zuständig">${optionen([['', 'niemand']].concat(pers.map(p => [p.benutzer_id, p.name])), d.zustaendig_id || '')}</select></div>`
         : `<div class="field"><input id="pk-p" value="${esc(d.platzhalter || '')}" placeholder="Name" aria-label="Platzhalter"></div>`
     }
-    <div class="field"><label for="pk-f">Erledigen bis</label><input type="date" id="pk-f" value="${esc(d.faellig || '')}"></div>
+    <div class="field"><label>Erledigen bis</label><button type="button" class="kalfeld" data-kal aria-expanded="${!!d.kal}">${d.faellig ? `<b>${fmtDate(d.faellig)}</b> <small class="muted">${abstandText(d.faellig, ckMarkt(checkZiel()))}</small>` : '<span class="muted">ohne Datum</span>'}</button></div>
+    ${d.kal ? kalHtml(d.kal, d.faellig, ckMarkt(checkZiel())) : ''}
     <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${d.punkt_id ? '<button class="btn ghost sm danger-t" data-x="del">Löschen</button>' : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">Speichern</button></div></div>`;
 }
 function bindPunktForm(f, z) {
   const d = ui.ckForm;
   const erfassen = () => {
     d.text = val(f, '#pk-t');
-    d.faellig = val(f, '#pk-f');
     if (f.querySelector('#pk-b')) {
       d.zustaendig_id = val(f, '#pk-b');
       d.platzhalter = '';
@@ -807,6 +838,27 @@ function bindPunktForm(f, z) {
       d.zustaendig_id = '';
     }
   };
+  f.querySelector('[data-kal]').addEventListener('click', () => {
+    erfassen();
+    const t = marktZeiten(ckMarkt(z));
+    d.kal = d.kal ? null : (d.faellig || (t[0] && t[0].datum >= today() ? t[0].datum : today())).slice(0, 7);
+    render();
+  });
+  f.querySelectorAll('[data-km]').forEach(b =>
+    b.addEventListener('click', () => {
+      erfassen();
+      d.kal = plusMonat(d.kal, +b.dataset.km);
+      render();
+    })
+  );
+  f.querySelectorAll('[data-kd]').forEach(b =>
+    b.addEventListener('click', () => {
+      erfassen();
+      d.faellig = b.dataset.kd;
+      d.kal = null;
+      render();
+    })
+  );
   f.querySelectorAll('#pk-m button').forEach(b =>
     b.addEventListener('click', () => {
       erfassen();
@@ -851,7 +903,7 @@ P.vorlagen = {
     return !!ui.vl;
   },
   eltern: 'checkliste',
-  titel: 'Checklisten-Vorlagen',
+  titel: 'Vorlagen',
   open: () => {
     ui.vl = null;
   },
@@ -860,7 +912,7 @@ P.vorlagen = {
     const l = D.vorlagen || [];
     const darf = v => v.eigen || (v.typ === 'global' && !!R().markt);
     const zeile = v =>
-      `<button class="prow" ${darf(v) ? `data-ved="${esc(v.vorlage_id)}"` : 'disabled'}><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Punkte${v.basis_id ? ' · erweitert ' + esc((l.find(x => x.vorlage_id === v.basis_id) || {}).name || '') : ''}</small></span></button>`;
+      `<button class="prow" ${darf(v) ? `data-ved="${esc(v.vorlage_id)}"` : 'disabled'}><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Aufgaben${v.basis_id ? ' · erweitert ' + esc((l.find(x => x.vorlage_id === v.basis_id) || {}).name || '') : ''}</small></span></button>`;
     return `<h3 class="sub">Global</h3>${
       l
         .filter(v => v.typ === 'global')
@@ -883,7 +935,13 @@ P.vorlagen = {
       b.addEventListener('click', () => {
         const z = checkZiel();
         const aktuell = ((D && D.checklisten) || []).filter(c => c.art === z.art && c.ref_id === z.ref);
-        ui.vl = { typ: b.dataset.neu, name: '', basis_id: '', punkte: aktuell.map(c => ({ text: c.text, tage: '' })) };
+        const start = (marktZeiten(ckMarkt(z))[0] || {}).datum;
+        ui.vl = {
+          typ: b.dataset.neu,
+          name: '',
+          basis_id: '',
+          punkte: aktuell.map(c => ({ text: c.text, tage: c.faellig && start ? String(tageZwischen(c.faellig, start)) : '' }))
+        };
         render();
       })
     );
@@ -902,9 +960,9 @@ function vorlageForm() {
   const v = ui.vl;
   return `<div class="vform"><div class="field"><label for="vl-n">Name</label><input id="vl-n" value="${esc(v.name)}"></div>
     ${v.typ !== 'global' ? `<div class="field"><label for="vl-b">Erweitert</label><select id="vl-b">${optionen([['', 'keine globale Vorlage']].concat((D.vorlagen || []).filter(x => x.typ === 'global').map(x => [x.vorlage_id, x.name])), v.basis_id)}</select></div>` : ''}
-    <h3 class="sub">Punkte · Tage vor Beginn</h3>
-    ${v.punkte.map((p, i) => `<div class="vrow"><input data-vt="${i}" value="${esc(p.text)}" aria-label="Punkt"><input data-vd="${i}" inputmode="numeric" value="${esc(p.tage)}" placeholder="–" aria-label="Tage vorher"><button class="del" data-vx="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
-    <button class="mini-btn" style="margin:0;align-self:flex-start" data-vadd>+ Punkt</button>
+    <h3 class="sub">Aufgaben · Tage vor Beginn</h3>
+    ${v.punkte.map((p, i) => `<div class="vrow"><input data-vt="${i}" value="${esc(p.text)}" aria-label="Aufgabe"><input data-vd="${i}" inputmode="numeric" value="${esc(p.tage)}" placeholder="–" aria-label="Tage vorher"><button class="del" data-vx="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
+    <button class="mini-btn" style="margin:0;align-self:flex-start" data-vadd>+ Aufgabe</button>
     <div class="acts" style="margin-top:12px"><button class="btn ghost sm" data-x="abbr">Abbrechen</button>${v.vorlage_id ? '<button class="btn ghost sm danger-t" data-x="del">Löschen</button>' : ''}<button class="btn sm" style="margin-left:auto" data-x="spe">Speichern</button></div></div>`;
 }
 function bindVorlageForm(f) {

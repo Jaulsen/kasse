@@ -1185,7 +1185,7 @@ function gruppen() {
     sid && (l || darfStand(sid))
       ? [
           l && kann('bons') && ['standbons', I.receipt, 'Bons verwalten'],
-          ['checkliste', I.list, 'Checkliste'],
+          ['checkliste', I.list, 'Aufgabenliste'],
           ['standedit', I.edit, 'Stand einrichten']
         ].filter(Boolean)
       : [];

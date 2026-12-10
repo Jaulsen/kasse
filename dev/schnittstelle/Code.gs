@@ -1705,8 +1705,8 @@ function eintragName_(en) {
     preis_speichern: 'Preis',
     hinweis_aktion: 'Bestätigung',
     benutzer_aendern: 'Person',
-    checkpunkt_speichern: 'Checkliste',
-    checkpunkt_haken: 'Checkliste',
+    checkpunkt_speichern: 'Aufgabe',
+    checkpunkt_haken: 'Aufgabe erledigt',
     verantwortung: 'Verantwortung'
   };
   return n[d.aktion] || txt_(d.aktion);

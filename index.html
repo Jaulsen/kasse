@@ -650,6 +650,18 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .pph .mini-btn svg { width: 16px; height: 16px; display: block; }
   .menu .item.drin { color: var(--muted); }
   .menu .item.drin .ic { background: var(--blue-soft); color: var(--blue); }
+  .kalfeld { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 11px 12px; font: inherit; color: var(--ink); }
+  .kal { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px; }
+  .kalkopf { display: flex; align-items: center; justify-content: space-between; }
+  .kalkopf .mini-btn { margin: 0; font-size: 18px; padding: 2px 12px; }
+  .kalgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+  .kalgrid small { color: var(--muted); font-weight: 700; }
+  .kalgrid button { border: 0; background: none; border-radius: 8px; padding: 8px 0; font: inherit; font-weight: 600; color: var(--ink); }
+  .kalgrid button.vorbei { color: var(--muted); }
+  .kalgrid button.heute { box-shadow: inset 0 0 0 2px var(--line); }
+  .kalgrid button.markt { background: var(--green-soft); color: var(--green); font-weight: 800; }
+  .kalgrid button.sel { background: var(--blue); color: #fff; }
+  .kal > .mini-btn { margin: 0; align-self: flex-start; }
   .mini-btn.abmelden { align-self: center; margin: 8px 0 0; color: var(--muted); }
 
   /* 2.7.1 Fritteuse */

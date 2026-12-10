@@ -126,6 +126,16 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.inputValue('#me-b') === new Date(new Date(von + 'T12:00:00').getTime() + 2 * 864e5).toLocaleDateString('sv-SE'), 'Bis = Von + 1 Tag');
   await pg.evaluate(() => go('staendeedit')); await pg.waitForSelector('[data-sted]'); await W(); await shot('15b_staende');
   ok(await pg.locator('[data-sted]').count() === 2 && await pg.locator('[data-mned]').count() === 1, 'Stände bearbeiten im Markt');
+  // Aufgabenliste: Kalender mit Markttagen und Abstand zum Beginn
+  await pg.evaluate(() => go('checkliste', { art: 'markt', ref: MAERKTE()[0].markt_id })); await W();
+  ok((await pg.locator('.phead h1').innerText()).startsWith('Aufgabenliste'), 'Aufgabenliste heißt so');
+  await pg.click('[data-neu]'); await W(); await pg.fill('#pk-t', 'Kasse holen'); await pg.click('[data-kal]'); await W();
+  await shot('16a_kal'); ok(await pg.locator('.kalgrid button.markt').count() >= 1, 'Kalender: Markttage markiert');
+  await pg.locator('[data-km="-1"]').click(); await W(); await pg.locator('.kalgrid button').nth(9).click(); await W(); await shot('16_aufgabe');
+  ok(/vor Beginn/.test(await pg.locator('.kalfeld').innerText()) && (await pg.inputValue('#pk-t')) === 'Kasse holen', 'Datum gewählt, Abstand zum Beginn');
+  await pg.click('[data-x="spe"]'); await W(); await idle();
+  await pg.click('[data-go="vorlagen"]'); await W(); await pg.click('[data-neu="individuell"]'); await W();
+  ok(/^\d+$/.test(await pg.locator('[data-vd]').last().inputValue()), 'Vorlage aus der Liste: Tage vor Beginn ausgerechnet');
   // Standleitung
   await start('Standleitung');
   await pg.click('[data-burger]'); await W(); await shot('13_menu_sl');

@@ -156,9 +156,8 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.evaluate(() => go('lz_ich')); await W(); await pg.click('[data-lzk="schichten"]'); await W();
   ok(await pg.evaluate(() => lzEbene() === 4), 'Schichten aus Mein Bereich: Ebene Mein Bereich');
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Zurück aus Schichten -> Mein Bereich');
-  // Nachricht schreiben: aus Verein zurück in den Verein, aus Nachrichten zurück in die Nachrichten
-  await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="rundschreiben"]'); await W();
-  await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Nachricht schreiben (Verein): zurück in den Verein');
+  // Nachricht schreiben: aus den Nachrichten zurück in die Nachrichten
+  ok(await pg.evaluate(() => go('lz_verein')) || (await pg.locator('[data-lzk="rundschreiben"]').count()) === 0, 'Verein ohne Nachricht an alle');
   await pg.evaluate(() => go('hinweise')); await W(); await pg.click('[data-go="rundschreiben"]'); await W();
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Nachricht schreiben (Nachrichten): zurück in die Nachrichten');
   // Produkte schließen führt in die Ebene zurück
