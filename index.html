@@ -679,6 +679,8 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   #app.ui-modern.lze2, .lzgross.e2 { --akz: #7FB2F0; --akz-soft: rgba(91,155,230,.18); }
   #app.ui-modern.lze4, .lzgross.e4 { --akz: #E3E8F0; --akz-soft: rgba(255,255,255,.1); }
   .lzkopf { position: relative; height: 200px; flex: none; overflow: hidden; background: #0C1628; touch-action: none; user-select: none; -webkit-user-select: none; transition: height .32s cubic-bezier(.2,.7,.2,1); }
+  .lzkopf:not(.voll):not(.schmal) { background: transparent; }
+  .lzkopf:not(.voll):not(.schmal) .lzszene { -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
   .lzkopf.voll { flex: 1 1 0; min-height: 0; height: auto; transition: none; }
   #app.lzvoll .page.lzseite { display: none; }
   #app.lzklein .lzkopf { height: 64px; }

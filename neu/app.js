@@ -1407,7 +1407,7 @@ function tourSchritte() {
             .join(', ') +
           '.'
       ],
-      ['.lzleiste', 'Herunterziehen: großes Menü mit allen Ständen und Märkten.']
+      ['.lzkopf', 'Herunterziehen: großes Menü mit allen Ständen und Märkten.']
     ];
   return [
     ['.where', 'Dein Stand. Antippen: Stand wechseln.'],

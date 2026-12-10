@@ -556,8 +556,7 @@ function lzKopf() {
     ${titel}
     ${n > 0 ? `<button class="lzchip lzmehr" data-lzmehr>+${n}</button>` : ''}
     ${unten}
-  </header>
-  <button class="lzleiste" data-lzauf aria-label="Menü"><span></span></button>`;
+  </header>`;
 }
 
 /* Verein und Mein Bereich: halbtransparente Kacheln über dem Bild */
@@ -689,7 +688,7 @@ function lzScrolltQuer(t, bis) {
   return false;
 }
 /* Trennleiste: antippen oder ziehen (nach unten öffnen, nach oben schließen) */
-function lzLeiste(el, auf, fn) {
+function lzLeiste(el, fn) {
   let y0 = null;
   el.addEventListener('pointerdown', e => {
     y0 = e.clientY;
@@ -703,7 +702,7 @@ function lzLeiste(el, auf, fn) {
     if (y0 == null) return;
     const dy = e.clientY - y0;
     y0 = null;
-    if (auf ? dy > -10 : dy < 10) fn();
+    if (dy < 10) fn();
   });
 }
 /* Fotos einmal laden und dekodiert halten, damit das Neuzeichnen nicht flackert */
@@ -797,8 +796,6 @@ function lzBind(root) {
     })
   );
   root.querySelectorAll('[data-lzmk]').forEach(b => b.addEventListener('click', () => lzMarktWahl(b.dataset.lzmk)));
-  const leiste = root.querySelector('[data-lzauf]');
-  if (leiste) lzLeiste(leiste, true, auf);
   const mehr = root.querySelector('[data-lzmehr]');
   if (mehr) mehr.addEventListener('click', auf);
   const gr = root.querySelector('[data-lzgross]');
@@ -856,5 +853,5 @@ function lzBind(root) {
       lzKachelKlick(b.dataset.lzgk, e);
     })
   );
-  lzLeiste(gr.querySelector('[data-lzzu]'), false, lzGrossZu);
+  lzLeiste(gr.querySelector('[data-lzzu]'), lzGrossZu);
 }

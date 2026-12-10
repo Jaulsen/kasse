@@ -63,7 +63,9 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurück zur Ebene');
   // Großes Menü
   await pg.evaluate(() => go('lz_stand')); await W();
-  await pg.click('[data-lzauf]'); await W(); await shot('08_gross_stand');
+  ok(await pg.locator('.lzleiste:not(.unten)').count() === 0, 'Kein Balken zum Aufklappen');
+  { const b = await pg.locator('.lzkopf').boundingBox(), x = b.x + b.width / 2, y = b.y + 120; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + 60, { steps: 4 }); await pg.mouse.move(x, y + 140, { steps: 4 }); await pg.mouse.up(); await W(500); }
+  await shot('08_gross_stand');
   ok(await pg.locator('[data-lzgross]').count() === 1 && await pg.locator('[data-lzgst]').count() >= 1, 'Großes Menü mit Ständen');
   await wisch('[data-lzgross] .lzkarten', -160); await shot('09_gross_markt');
   ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 2), 'Ebene im Menü gewechselt, Menü bleibt offen');
