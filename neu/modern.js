@@ -275,7 +275,7 @@ function lzOben(i) {
 }
 
 /* ---------- Szenen: Foto als Bühne (deckend zugeschnitten), darin Lichter, Leuchtpunkte und HUD ---------- */
-const lzFotoVon = (e, ort) => (ort === 'g' ? (e <= 1 ? 'markt' : 'verein') : LZ_FOTO[e]);
+const lzFotoVon = e => LZ_FOTO[e];
 const lzKette = (a, b) => Array.from({ length: Math.abs(b - a) + 1 }, (_, k) => a + (b > a ? k : -k));
 const lzPlan = {};
 function lzFunkenHtml(f) {
@@ -302,14 +302,14 @@ function lzOrteHtml(i) {
 function lzSzenenHtml(kette, ort, innen = {}) {
   const fotos = [];
   kette.forEach(e => {
-    const f = lzFotoVon(e, ort);
+    const f = lzFotoVon(e);
     if (!fotos.some(x => x.f === f)) fotos.push({ f, e });
   });
   const start = fotos[0].f;
   return fotos
     .sort((a, b) => b.e - a.e)
     .map(({ f }) => {
-      const fk = ort === 'g' && LZ_ORTE[f] ? lzOrt(f) : LZ_FOKUS[f];
+      const fk = LZ_FOKUS[f];
       return `<div class="lzszene" data-lzf="${f}" style="--ar:${LZ_AR[f]}"><div class="lzbuehne" style="--fx:${fk[0]};--fy:${fk[1]}${f === start ? '' : ';opacity:0'}"><div class="lzdrift"><img src="${lzFotoUrl(f)}" alt="" draggable="false">${lzFunkenHtml(f)}${innen[f] || ''}</div></div></div>`;
     })
     .join('');
@@ -328,7 +328,7 @@ async function lzUmsatzLaden() {
   const gut = r.some(x => x && x.ok);
   lzUms.zeit = gut ? Date.now() : Date.now() - 90000;
   lzUms.laden = false;
-  if (!gut || ui.page !== 'lz_ich' || ui.lzGross) return;
+  if (!gut || ui.page !== 'lz_ich') return;
   if (lzPlan.laeuft) lzPlan.danach = true;
   else render();
 }
@@ -436,8 +436,8 @@ function lzFahrt(box, kette, ort) {
   for (let n = 1; n < kette.length; n++) {
     const a = kette[n - 1],
       b = kette[n],
-      fa = lzFotoVon(a, ort),
-      fb = lzFotoVon(b, ort);
+      fa = lzFotoVon(a),
+      fb = lzFotoVon(b);
     if (fa !== fb) schritte.push({ p: a > b ? fa : fb, c: a > b ? fb : fa, rein: a > b });
     else if (ort === 'k' && a + b === 7) schritte.push({ hud: b === 4 });
   }
@@ -496,7 +496,7 @@ function lzFahrt(box, kette, ort) {
     C.classList.add('lzmaske');
     anims.push(P.animate(kp, opt), C.animate(kc, opt));
   });
-  const ziel = lzFotoVon(kette[kette.length - 1], ort),
+  const ziel = lzFotoVon(kette[kette.length - 1]),
     lauf = {};
   lzPlan.laeuft = lauf;
   box.classList.add('lzfahrt');
@@ -529,6 +529,7 @@ function lzKopf() {
   const neu = render.page !== ui.page;
   if (neu) ui.lzKlein = false;
   app.classList.toggle('lzklein', !!ui.lzKlein && !unter);
+  if (unter || ui.lzE !== i) ui.lzWahl = false;
   ui.lzE = i;
   const ein = ui.lzDir ? ' von' + ui.lzDir : '';
   const kette = !unter && ui.lzAlt != null && ui.lzAlt !== i && lzBewegt() ? lzKette(ui.lzAlt, i) : [i];
@@ -556,6 +557,7 @@ function lzKopf() {
     ${titel}
     ${n > 0 ? `<button class="lzchip lzmehr" data-lzmehr>+${n}</button>` : ''}
     ${unten}
+    ${n > 0 && ui.lzWahl ? lzWahlHtml(a) : ''}
   </header>`;
 }
 
@@ -589,63 +591,14 @@ const lzFuss = () => `<div class="lzfuss">${DEMO ? demoHtml() : ''}<p class="hin
   };
 });
 
-/* Großes Menü: Stände bzw. Märkte als Karte, Ebene wechseln bleibt im Menü, Schließen übernimmt die Auswahl */
-function lzGrossHtml() {
-  if (!ui.lzGross) return '';
-  const g = ui.lzGross,
-    i = g.e;
-  const mid = g.mk || lzMarkt();
-  let karten;
-  if (i <= 1)
-    karten = lzStaende(mid).map(s => {
-      const an = (g.st || S.stand_id) === s.stand_id;
-      const info = eingeteilt(s.stand_id) ? 'heute eingeteilt' : leitet(s.stand_id) ? 'Leitung' : naechsteZeit(s);
-      return `<button class="lzkarte${an ? ' an' : ''}${lzStandFrei(s.stand_id) ? '' : ' matt'}" data-lzgst="${esc(s.stand_id)}">${I.pin}<b>${esc(s.name)}</b><small>${esc(info)}</small></button>`;
-    });
-  else if (i === 2)
-    karten = lzMaerkte().map(
-      m =>
-        `<button class="lzkarte${m.markt_id === mid ? ' an' : ''}" data-lzgmk="${esc(m.markt_id)}">${I.cal}<b>${esc(m.name)}</b><small>${esc([fmtDate(m.datum_von), m.datum_bis !== m.datum_von && fmtDate(m.datum_bis)].filter(Boolean).join(' – '))}</small></button>`
-    );
-  else karten = lzKacheln(i).map(x => `<button class="lzkarte" data-lzgk="${esc(x[0])}">${x[1]}<b>${esc(x[2])}</b></button>`);
-  const m = MAERKTE().find(x => x.markt_id === mid);
-  const unter = i <= 1 ? (m ? m.name : '') : i === 2 ? gruppeName(S.user.gruppe_id) : i === 4 ? S.user.name : '';
-  const l = lzEbenen(),
-    k = l.indexOf(i);
-  const dir = g.dir ? ' von' + g.dir : '';
-  const kette = g.alt != null && g.alt !== i && lzBewegt() ? lzKette(g.alt, i) : [i];
-  lzPlan.g = kette.length > 1 ? kette : null;
-  const auf = g.auf;
-  g.dir = g.alt = null;
-  g.auf = false;
-  return `<div class="lzgross e${i}${auf ? ' auf' : ''}" data-lzgross>
-    ${lzSzenenHtml(kette, 'g')}<div class="lzschnee" aria-hidden="true"></div>
-    <div class="lzgkopf"><button data-lzgs="-1" aria-label="Ebene zurück"${k > 0 ? '' : ' disabled'}>${I.back}</button><div class="lzgtitel${dir}"><b>${LZ_NAME[i]}</b><small>${esc(unter)}</small></div><button class="vor" data-lzgs="1" aria-label="Ebene vor"${k < l.length - 1 ? '' : ' disabled'}>${I.back}</button></div>
-    <nav class="lzgebenen" aria-label="Ebenen">${l.map(x => `<button data-lzge="${x}" aria-pressed="${x === i}">${LZ_NAME[x]}</button>`).join('')}</nav>
-    <div class="lzkarten${dir}">${karten.join('') || listeLeer('Nichts zu wählen')}</div>
-    <button class="lzleiste unten" data-lzzu aria-label="Menü schließen"><span></span></button>
-  </div>`;
-}
-function lzGrossZu() {
-  const el = app.querySelector('[data-lzgross]');
-  if (!el || el.classList.contains('zu')) return;
-  if (S.ruhig) return lzGrossFertig();
-  el.classList.add('zu');
-  setTimeout(lzGrossFertig, 260);
-}
-function lzGrossFertig() {
-  const g = ui.lzGross;
-  if (!g) return;
-  ui.lzGross = null;
-  const alt = lzEbene(),
-    war = lzUnterseite();
-  if (g.mk) lzMarktSetzen(g.mk);
-  if (g.st) lzStandSetzen(g.st);
-  const i = g.e;
-  if (i === alt && !war) return render();
-  ui.lzDir = i < alt ? 'l' : 'r';
-  if (!war) lzVon(alt);
-  verlassen(() => (i ? go(LZ[i]) : home()));
+/* „+N“: schlichte Auswahlliste aller Stände bzw. Märkte */
+function lzWahlHtml(a) {
+  return `<div class="lzwahl" data-lzwahl><div class="lzwliste">${a.l
+    .map(
+      x =>
+        `<button class="lzwzeile${x.id === a.sel ? ' an' : ''}${x.matt ? ' matt' : ''}" data-lz${a.art}="${esc(x.id)}">${a.art === 'st' ? I.pin : I.cal}<b>${esc(x.n)}</b></button>`
+    )
+    .join('')}</div></div>`;
 }
 
 /* Wischen: Finger (Touch) oder Maus; fn(dx, dy, start) am Ende der Bewegung */
@@ -680,30 +633,11 @@ function lzGeste(el, fn, beimStart) {
   });
 }
 const lzQuer = (dx, dy) => Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4;
-const lzRunter = (dx, dy) => dy > 60 && dy > Math.abs(dx) * 1.4;
 /* Liegt der Start in etwas, das selbst waagrecht scrollt (z. B. Personalplan)? */
 function lzScrolltQuer(t, bis) {
   for (let el = t; el && el !== bis; el = el.parentElement)
     if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   return false;
-}
-/* Trennleiste: antippen oder ziehen (nach unten öffnen, nach oben schließen) */
-function lzLeiste(el, fn) {
-  let y0 = null;
-  el.addEventListener('pointerdown', e => {
-    y0 = e.clientY;
-    e.stopPropagation();
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch (err) {}
-  });
-  el.addEventListener('pointerup', e => {
-    e.stopPropagation();
-    if (y0 == null) return;
-    const dy = e.clientY - y0;
-    y0 = null;
-    if (dy < 10) fn();
-  });
 }
 /* Fotos einmal laden und dekodiert halten, damit das Neuzeichnen nicht flackert */
 function lzVorladen() {
@@ -720,10 +654,6 @@ function lzBind(root) {
   /* Effekte laufen über das Neuzeichnen hinweg weiter */
   app.style.setProperty('--lzt', (performance.now() / 1000).toFixed(2));
   const unter = lzUnterseite();
-  const auf = () => {
-    ui.lzGross = { e: lzEbene(), auf: true };
-    render();
-  };
   const zurueck = () => {
     const b = root.querySelector('.page [data-back]');
     if (b) b.click();
@@ -733,11 +663,8 @@ function lzBind(root) {
   if (kopf) {
     lzGeste(
       kopf,
-      (dx, dy, st) => {
-        if (lzQuer(dx, dy)) return unter ? dx > 0 && zurueck() : lzSchritt(dx < 0 ? 1 : -1);
-        if (!unter && !st.liste && lzRunter(dx, dy)) auf();
-      },
-      t => ({ liste: !!t.closest('.lzvollunten') })
+      (dx, dy, st) => !st.liste && lzQuer(dx, dy) && (unter ? dx > 0 && zurueck() : lzSchritt(dx < 0 ? 1 : -1)),
+      t => ({ liste: !!t.closest('.lzwahl') })
     );
     lzPlan.laeuft = null;
     const p = lzPlan.k;
@@ -755,7 +682,7 @@ function lzBind(root) {
     }
     if (lzPlan.hud) lzHudZeichnen(kopf);
   }
-  /* Arbeitsfläche: beim Scrollen geht das Bild nach oben weg; ganz oben nochmal herunterziehen öffnet das Menü */
+  /* Arbeitsfläche: beim Scrollen geht das Bild nach oben weg */
   const sc = root.querySelector('#gw') || root.querySelector('#pb');
   if (sc && !unter) {
     sc.addEventListener(
@@ -767,11 +694,6 @@ function lzBind(root) {
         app.classList.toggle('lzklein', k);
       },
       { passive: true }
-    );
-    lzGeste(
-      sc,
-      (dx, dy, st) => st.oben && lzRunter(dx, dy) && auf(),
-      () => ({ oben: sc.scrollTop <= 0 && !ui.lzKlein })
     );
   }
   /* Unterseiten: nach rechts wischen = zurück */
@@ -790,68 +712,29 @@ function lzBind(root) {
   /* Leuchtpunkt bzw. Auswahl antippen: wählen und hineinzoomen */
   root.querySelectorAll('[data-lzst]').forEach(b =>
     b.addEventListener('click', () => {
+      ui.lzWahl = false;
       lzStandSetzen(b.dataset.lzst);
       lzZu(1);
       loadImages();
     })
   );
-  root.querySelectorAll('[data-lzmk]').forEach(b => b.addEventListener('click', () => lzMarktWahl(b.dataset.lzmk)));
+  root.querySelectorAll('[data-lzmk]').forEach(b =>
+    b.addEventListener('click', () => {
+      ui.lzWahl = false;
+      lzMarktWahl(b.dataset.lzmk);
+    })
+  );
   const mehr = root.querySelector('[data-lzmehr]');
-  if (mehr) mehr.addEventListener('click', auf);
-  const gr = root.querySelector('[data-lzgross]');
-  if (!gr) return;
-  if (lzPlan.g) lzFahrt(gr, lzPlan.g, 'g');
-  lzPlan.g = null;
-  const ebene = d => {
-    const l = lzEbenen(),
-      k = l.indexOf(ui.lzGross.e);
-    if (l[k + d] == null) return;
-    ui.lzGross.alt = ui.lzGross.e;
-    ui.lzGross.e = l[k + d];
-    ui.lzGross.dir = d > 0 ? 'r' : 'l';
-    render();
-  };
-  const liste = gr.querySelector('.lzkarten');
-  lzGeste(
-    gr,
-    (dx, dy, st) => {
-      if (lzQuer(dx, dy)) return ebene(dx < 0 ? 1 : -1);
-      if (st.unten && dy < -60 && -dy > Math.abs(dx) * 1.4) lzGrossZu();
-    },
-    t => ({
-      unten: !liste.contains(t) || liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 2
-    })
-  );
-  gr.querySelectorAll('[data-lzgs]').forEach(b => b.addEventListener('click', () => ebene(+b.dataset.lzgs)));
-  gr.querySelectorAll('[data-lzge]').forEach(b =>
-    b.addEventListener('click', () => {
-      const n = +b.dataset.lzge;
-      if (n === ui.lzGross.e) return;
-      ui.lzGross.dir = n > ui.lzGross.e ? 'r' : 'l';
-      ui.lzGross.alt = ui.lzGross.e;
-      ui.lzGross.e = n;
+  if (mehr)
+    mehr.addEventListener('click', () => {
+      ui.lzWahl = !ui.lzWahl;
       render();
-    })
-  );
-  gr.querySelectorAll('[data-lzgst]').forEach(b =>
-    b.addEventListener('click', () => {
-      ui.lzGross.st = b.dataset.lzgst;
+    });
+  const wahl = root.querySelector('[data-lzwahl]');
+  if (wahl)
+    wahl.addEventListener('click', e => {
+      if (e.target !== wahl) return;
+      ui.lzWahl = false;
       render();
-    })
-  );
-  gr.querySelectorAll('[data-lzgmk]').forEach(b =>
-    b.addEventListener('click', () => {
-      ui.lzGross.mk = b.dataset.lzgmk;
-      ui.lzGross.st = null;
-      render();
-    })
-  );
-  gr.querySelectorAll('[data-lzgk]').forEach(b =>
-    b.addEventListener('click', () => {
-      const e = ui.lzGross.e;
-      ui.lzGross = null;
-      lzKachelKlick(b.dataset.lzgk, e);
-    })
-  );
-  lzLeiste(gr.querySelector('[data-lzzu]'), lzGrossZu);
+    });
 }

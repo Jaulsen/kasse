@@ -61,40 +61,43 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.click('[data-lzk="einstellungen"]'); await W(); await shot('07_einstellungen');
   ok(await pg.locator('.lzkopf.schmal').count() === 1 && await pg.locator('.page [data-back]').count() === 1, 'Unterseite mit schmaler Bildleiste und Zurück');
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurück zur Ebene');
-  // Großes Menü
-  await pg.evaluate(() => go('lz_stand')); await W();
-  ok(await pg.locator('.lzleiste:not(.unten)').count() === 0, 'Kein Balken zum Aufklappen');
-  { const b = await pg.locator('.lzkopf').boundingBox(), x = b.x + b.width / 2, y = b.y + 120; await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + 60, { steps: 4 }); await pg.mouse.move(x, y + 140, { steps: 4 }); await pg.mouse.up(); await W(500); }
-  await shot('08_gross_stand');
-  ok(await pg.locator('[data-lzgross]').count() === 1 && await pg.locator('[data-lzgst]').count() >= 1, 'Großes Menü mit Ständen');
-  await wisch('[data-lzgross] .lzkarten', -160); await shot('09_gross_markt');
-  ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 2), 'Ebene im Menü gewechselt, Menü bleibt offen');
-  await pg.click('[data-lzge="0"]'); await W(); ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 0), 'Auch Kasse bleibt im Menü');
-  await pg.click('[data-lzge="3"]'); await W(); ok(await pg.evaluate(() => ui.lzGross && ui.lzGross.e === 3), 'Auch Verein bleibt im Menü');
-  await pg.click('[data-lzge="2"]'); await W();
-  const ziel = await pg.locator('[data-lzgmk]').last().getAttribute('data-lzgmk');
-  await pg.locator('[data-lzgmk]').last().click(); await W();
-  await pg.click('[data-lzzu]'); await W(); await shot('10_markt_gewaehlt');
-  ok(await pg.evaluate(z => !ui.lzGross && ui.page === 'lz_markt' && ui.mz === z && ui.pm === z, ziel), 'Schließen übernimmt Markt');
-  // Gesten: im Bild herunterwischen öffnet, im Menü hochwischen schließt
+  // Kein großes Menü mehr: „+N“ öffnet eine Auswahlliste
   const vert = async (sel, dy) => {
     const b = await pg.locator(sel).boundingBox();
     const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 120);
     await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x, y + dy / 2, { steps: 4 }); await pg.mouse.move(x, y + dy, { steps: 4 }); await pg.mouse.up(); await W(500);
   };
-  await vert('[data-lzkopf]', 120); ok(await pg.locator('[data-lzgross]').count() === 1, 'Im Bild herunterwischen öffnet das Menü');
-  await pg.waitForTimeout(500); await shot('09b_auf');
-  await vert('[data-lzgross] .lzgkopf', -150); ok(await pg.locator('[data-lzgross]').count() === 0, 'Hochwischen schließt');
-  // Kasse: Bild geht beim Scrollen weg, ganz oben nochmal ziehen öffnet
+  await pg.evaluate(() => go('lz_stand')); await W();
+  ok(await pg.locator('.lzleiste').count() === 0, 'Kein Balken zum Aufklappen');
+  await vert('[data-lzkopf]', 140); ok(await pg.evaluate(() => ui.page === 'lz_stand' && !document.querySelector('.lzwahl')), 'Herunterwischen öffnet nichts');
+  await pg.evaluate(() => {
+    const m0 = D.maerkte[0], s0 = D.staende[0];
+    ['A', 'B'].forEach(k => { D.maerkte.push(Object.assign({}, m0, { markt_id: 'mT' + k, name: 'Testmarkt ' + k })); D.staende.push(Object.assign({}, s0, { stand_id: 'sT' + k, markt_id: 'mT' + k, name: 'Hütte ' + k })); });
+    ['C', 'D'].forEach(k => D.staende.push(Object.assign({}, s0, { stand_id: 'sT' + k, name: 'Hütte ' + k })));
+    go('lz_markt');
+  }); await W(1200);
+  ok(await pg.locator('[data-lzmehr]').count() === 1, '+N bei mehr als 3 Ständen');
+  await pg.click('[data-lzmehr]'); await W(); await shot('08_wahl_stand');
+  ok(await pg.evaluate(() => document.querySelectorAll('.lzwahl [data-lzst]').length === lzStaende(lzMarkt()).length), 'Auswahlliste mit allen Ständen');
+  await pg.locator('.lzwahl [data-lzst="sTD"]').click(); await W(1200);
+  ok(await pg.evaluate(() => ui.page === 'lz_stand' && S.stand_id === 'sTD'), 'Stand aus der Liste gewählt');
+  await pg.evaluate(() => go('lz_verein')); await W(1200);
+  const nM = await pg.evaluate(() => lzMaerkte().length);
+  ok(nM > 2 && await pg.locator('[data-lzmehr]').count() === 1, '+N bei mehr als 2 Märkten');
+  await pg.click('[data-lzmehr]'); await W(); await shot('08_wahl_markt');
+  ok(await pg.locator('.lzwahl .lzwzeile').count() === nM, 'Auswahlliste mit allen Märkten');
+  await pg.click('.lzwahl', { position: { x: 20, y: 20 } }); await W(); ok(await pg.locator('.lzwahl').count() === 0, 'Daneben tippen schließt');
+  await pg.click('[data-lzmehr]'); await W();
+  const ziel = await pg.locator('.lzwahl [data-lzmk]').last().getAttribute('data-lzmk');
+  await pg.locator('.lzwahl [data-lzmk]').last().click(); await W(1200); await shot('10_markt_gewaehlt');
+  ok(await pg.evaluate(z => ui.page === 'lz_markt' && ui.mz === z && ui.pm === z && !document.querySelector('.lzwahl'), ziel), 'Auswahl übernimmt Markt');
+  // Kasse: Bild geht beim Scrollen weg und kommt oben wieder
   await pg.evaluate(() => home()); await W();
   await pg.evaluate(() => { const g = document.getElementById('gw'); g.scrollTop = 300; }); await W(500);
   ok(await pg.evaluate(() => app.classList.contains('lzklein')), 'Beim Scrollen geht das Bild weg');
   await shot('09c_klein');
-  await vert('#gw', 150); ok(await pg.locator('[data-lzgross]').count() === 0, 'Ziehen aus dem Scrollen öffnet nicht');
   await pg.evaluate(() => { document.getElementById('gw').scrollTop = 0; }); await W(500);
   ok(await pg.evaluate(() => !app.classList.contains('lzklein')), 'Oben: Bild wieder da');
-  await vert('#gw', 150); ok(await pg.locator('[data-lzgross]').count() === 1, 'Ganz oben herunterziehen öffnet das Menü');
-  await pg.click('[data-lzzu]'); await W(600);
   // Unterseite: nach rechts wischen = zurück
   await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="einstellungen"]'); await W();
   await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Unterseite: nach rechts wischen führt zurück');

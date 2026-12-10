@@ -838,7 +838,6 @@ function render() {
   const lzk = lz ? ' ui-modern' + lzFxKlassen() + (ui.page && LZ.indexOf(ui.page) > 0 ? ' lzvoll' : '') : '';
   app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
   document.body.classList.toggle('lzbody', lz);
-  if (!lz) ui.lzGross = null;
   if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
@@ -896,7 +895,7 @@ function render() {
     ${frLeiste()}
     ${abw ? `<div class="banner warn">Uhrzeit am Handy weicht ${abw} Min. ab</div>` : ''}
     ${main}
-    ${lz ? lzGrossHtml() : ui.drawer || gedockt ? drawerHtml(gedockt) : ''}`;
+    ${!lz && (ui.drawer || gedockt) ? drawerHtml(gedockt) : ''}`;
   if (!ui.drawer) ui.drawerShown = false;
   bindMain(app);
   bindUebungBand(app);
@@ -1407,7 +1406,7 @@ function tourSchritte() {
             .join(', ') +
           '.'
       ],
-      ['.lzkopf', 'Herunterziehen: großes Menü mit allen Ständen und Märkten.']
+      ['.lzmehr', 'Weitere Stände bzw. Märkte.']
     ];
   return [
     ['.where', 'Dein Stand. Antippen: Stand wechseln.'],

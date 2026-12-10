@@ -9,9 +9,9 @@
     --akz: #FFC46B; --akz-soft: rgba(255,196,107,.16);
     color-scheme: dark; color: var(--ink); box-shadow: none;
   }
-  #app.ui-modern.lze1, .lzgross.e1 { --akz: #5FD16E; --akz-soft: rgba(95,209,110,.16); }
-  #app.ui-modern.lze2, .lzgross.e2 { --akz: #7FB2F0; --akz-soft: rgba(91,155,230,.18); }
-  #app.ui-modern.lze4, .lzgross.e4 { --akz: #E3E8F0; --akz-soft: rgba(255,255,255,.1); }
+  #app.ui-modern.lze1 { --akz: #5FD16E; --akz-soft: rgba(95,209,110,.16); }
+  #app.ui-modern.lze2 { --akz: #7FB2F0; --akz-soft: rgba(91,155,230,.18); }
+  #app.ui-modern.lze4 { --akz: #E3E8F0; --akz-soft: rgba(255,255,255,.1); }
   .lzkopf { position: relative; height: 200px; flex: none; overflow: hidden; background: #0C1628; touch-action: none; user-select: none; -webkit-user-select: none; transition: height .32s cubic-bezier(.2,.7,.2,1); }
   .lzkopf:not(.voll):not(.schmal) { background: transparent; }
   .lzkopf:not(.voll):not(.schmal) .lzszene { -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
@@ -100,8 +100,13 @@
   .lztitel small { display: block; margin-top: 4px; font-size: 13px; color: #C9D2E0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lzchip { height: 34px; max-width: 100%; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: rgba(8,18,40,.62); color: #F2F4F7; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lzchip.lzmehr { font-weight: 800; }
-  .lzleiste { flex: none; width: 100%; height: 26px; border: 0; padding: 0; display: grid; place-items: center; background: #091120; border-top: 1px solid rgba(255,255,255,.14); border-bottom: 1px solid rgba(255,255,255,.08); cursor: grab; touch-action: none; }
-  .lzleiste span { width: 52px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.45); }
+  .lzwahl { position: absolute; inset: 0; z-index: 6; background: rgba(4,9,20,.55); display: flex; align-items: flex-start; justify-content: flex-end; padding: 112px 14px 24px; }
+  .lzwliste { touch-action: pan-y; max-height: 100%; overflow-y: auto; width: min(260px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 20px; background: rgba(10,20,44,.9); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .lzwzeile { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border: 1px solid transparent; border-radius: 14px; background: rgba(255,255,255,.06); color: #F2F4F7; text-align: left; font: inherit; }
+  .lzwzeile svg { width: 20px; height: 20px; flex: none; color: #FFE3A8; }
+  .lzwzeile b { font-size: 15px; line-height: 1.2; }
+  .lzwzeile.an { border-color: var(--akz); box-shadow: 0 0 18px var(--akz-soft); }
+  .lzwzeile.matt { opacity: .6; }
   /* Ebenen-Seiten */
   .ui-modern .page.lzseite .phead { display: none; }
   .lzkacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -114,30 +119,6 @@
   .lzkachel[aria-pressed="true"] { border-color: var(--akz); box-shadow: 0 0 18px var(--akz-soft); }
   .lzkachel.matt { opacity: .62; }
   /* Großes Menü */
-  .lzgross { position: absolute; inset: 0; z-index: 40; background: #081129; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
-  .lzgross .lzszene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(6,12,28,.72), rgba(6,12,28,.5) 40%, rgba(6,12,28,.82)); }
-  .lzgkopf { position: absolute; top: 16px; left: 14px; right: 14px; display: flex; align-items: center; gap: 10px; }
-  .lzgkopf button { width: 48px; height: 48px; flex: none; border-radius: 24px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); color: #F2F4F7; display: grid; place-items: center; padding: 0; }
-  .lzgkopf button svg { width: 22px; height: 22px; }
-  .lzgkopf .vor svg { transform: rotate(180deg); }
-  .lzgkopf button:disabled { opacity: .3; }
-  .lzgtitel { flex: 1; min-width: 0; text-align: center; }
-  .lzgtitel b { display: block; font-family: var(--font-display); font-weight: 600; font-size: 30px; line-height: 1; text-shadow: 0 0 18px var(--akz-soft); }
-  .lzgtitel small { display: block; margin-top: 4px; font-size: 13px; color: #C9D2E0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lzgebenen { position: absolute; top: 80px; left: 14px; right: 14px; display: flex; justify-content: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(6,13,34,.65); border: 1px solid rgba(255,255,255,.12); }
-  .lzgebenen button { border: 0; background: none; color: #C9D2E0; font-size: 12.5px; font-weight: 700; padding: 7px 9px; border-radius: 999px; white-space: nowrap; }
-  .lzgebenen [aria-pressed="true"] { background: var(--akz); color: #08121F; font-weight: 800; }
-  .lzkarten { touch-action: pan-y; position: absolute; top: 134px; left: 0; right: 0; bottom: 64px; overflow-y: auto; padding: 12px 16px 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
-  .lzkarten > .empty { grid-column: 1 / -1; color: #C9D2E0; }
-  .lzkarte { position: relative; min-height: 84px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; border-radius: 18px; background: rgba(10,20,44,.86); border: 1px solid rgba(255,255,255,.18); color: #F2F4F7; text-align: left; }
-  .lzkarte:nth-child(even) { transform: translateY(28px); }
-  .lzkarte svg { width: 20px; height: 20px; color: #FFE3A8; margin-bottom: 2px; }
-  .lzkarte b { font-size: 14.5px; line-height: 1.15; }
-  .lzkarte small { font-size: 12px; color: #C9D2E0; }
-  .lzkarte.an { border: 2px solid var(--akz); box-shadow: 0 0 24px var(--akz-soft); }
-  .lzkarte.matt { opacity: .6; }
-  .lzleiste.unten { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; border-bottom: 0; }
-  .lzleiste.unten span { background: rgba(255,255,255,.6); }
   /* Licht und Bewegung (aus mit „Bewegung Aus“, einzeln unter Effekte) */
   @keyframes lzfunk { 0% { opacity: 0; transform: scale(.6); } 55% { opacity: .18; } 100% { opacity: .9; transform: scale(1.15); } }
   @keyframes lzschnee1 { to { transform: translateY(200px); } }
@@ -146,9 +127,6 @@
   @keyframes lzpuls { 0%, 100% { box-shadow: 0 0 0 3px rgba(255,196,107,.35), 0 0 14px 4px rgba(255,196,107,.6); } 50% { box-shadow: 0 0 0 6px rgba(255,196,107,.12), 0 0 22px 8px rgba(255,196,107,.85); } }
   @keyframes lzvonr { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes lzvonl { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
-  @keyframes lzauf { from { clip-path: inset(0 0 calc(100% - 226px) 0); } to { clip-path: inset(0); } }
-  @keyframes lzzu { to { clip-path: inset(0 0 calc(100% - 226px) 0); } }
-  @keyframes lzzoom { from { transform: scale(1.18); } to { transform: none; } }
   @keyframes lzein { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
   @keyframes lzfade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes lzglow { 0%, 100% { opacity: .72; } 50% { opacity: 1; } }
@@ -170,10 +148,6 @@
     #app.lzfx-hud .lzhud.zeichnen .lzscan { animation: lzscan 1.3s ease-in-out; }
     #app.ui-modern:not(.ruhig) .vonr { animation: lzvonr .45s ease-out; }
     #app.ui-modern:not(.ruhig) .vonl { animation: lzvonl .45s ease-out; }
-    #app.ui-modern:not(.ruhig) .lzgross.auf { animation: lzauf .42s cubic-bezier(.2,.7,.2,1); }
-    #app.ui-modern:not(.ruhig) .lzgross.auf .lzszene { animation: lzzoom .6s cubic-bezier(.2,.7,.2,1); }
-    #app.ui-modern:not(.ruhig) .lzgross.auf :is(.lzgkopf, .lzgebenen, .lzkarten) { animation: lzein .35s .12s ease-out backwards; }
-    #app.ui-modern:not(.ruhig) .lzgross.zu { animation: lzzu .26s ease-in forwards; }
     #app.ui-modern .page.rein { animation-duration: .35s; }
   }
   /* Bestehende Teile im dunklen Design */
