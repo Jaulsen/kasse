@@ -504,8 +504,8 @@ function lzFahrt(box, kette, ort) {
     () => {
       if (lzPlan.laeuft !== lauf) return;
       lzPlan.laeuft = null;
-      box.classList.remove('lzfahrt');
-      box.querySelectorAll('.lzszene').forEach(s => s.dataset.lzf !== ziel && s.remove());
+      box.classList.remove('lzfahrt', 'lzueber');
+      box.querySelectorAll('.lzszene').forEach(s => (s.dataset.lzf !== ziel ? s.remove() : (s.style.bottom = s.style.height = '')));
       if (ort === 'k' && kette[kette.length - 1] !== 4) box.querySelectorAll('.lzhud').forEach(h => h.remove());
       box.querySelectorAll('.lzbuehne, .lzhud').forEach(el => {
         el.style.opacity = '';
@@ -670,30 +670,71 @@ function lzBind(root) {
     const p = lzPlan.k;
     lzPlan.k = null;
     if (p) {
-      const t = lzFahrt(kopf, p.kette, 'k');
-      if (t && p.h && p.h !== kopf.offsetHeight && !app.classList.contains('lzklein'))
-        kopf.animate(
-          [
-            { height: p.h + 'px', maxHeight: p.h + 'px' },
-            { height: kopf.offsetHeight + 'px', maxHeight: kopf.offsetHeight + 'px' }
-          ],
-          { duration: Math.min(t, 700), easing: 'ease-in-out' }
-        );
+      /* Kopf wechselt die Höhe ohne Layout-Animation: jedes Bild behält während der Fahrt die Höhe seiner Ebene */
+      const h = kopf.offsetHeight;
+      if (p.h && p.h !== h) {
+        const hk = Math.min(p.h, h),
+          hv = Math.max(p.h, h);
+        kopf.classList.add('lzueber');
+        kopf.querySelectorAll('.lzszene').forEach(sz => {
+          sz.style.bottom = 'auto';
+          sz.style.height = (sz.dataset.lzf === 'kasse' ? hk : hv) + 'px';
+        });
+      }
+      lzFahrt(kopf, p.kette, 'k');
     }
     if (lzPlan.hud) lzHudZeichnen(kopf);
   }
-  /* Arbeitsfläche: beim Scrollen geht das Bild nach oben weg */
+  /* Arbeitsfläche: erst geht das Bild weg, dann scrollen die Produkte; ganz oben weiter herunterziehen holt das Bild zurück */
   const sc = root.querySelector('#gw') || root.querySelector('#pb');
   if (sc && !unter) {
+    const klein = k => {
+      if (k === !!ui.lzKlein) return;
+      ui.lzKlein = k;
+      app.classList.toggle('lzklein', k);
+    };
+    sc.addEventListener('scroll', () => sc.scrollTop > 24 && klein(true), { passive: true });
+    let y0 = null,
+      fest = false,
+      frei = null;
+    /* Geste gehört dem Bild: Liste festhalten, auch gegen Nachlaufen */
+    const halten = e => {
+      if (e.cancelable) e.preventDefault();
+      sc.style.overflowY = 'hidden';
+      clearTimeout(frei);
+      frei = setTimeout(() => (sc.style.overflowY = ''), 300);
+    };
     sc.addEventListener(
-      'scroll',
-      () => {
-        const k = sc.scrollTop > 24 ? true : sc.scrollTop <= 2 ? false : !!ui.lzKlein;
-        if (k === !!ui.lzKlein) return;
-        ui.lzKlein = k;
-        app.classList.toggle('lzklein', k);
+      'touchstart',
+      e => {
+        y0 = e.touches.length === 1 && sc.scrollTop <= 0 ? e.touches[0].clientY : null;
+        fest = false;
       },
       { passive: true }
+    );
+    sc.addEventListener(
+      'touchmove',
+      e => {
+        if (fest) return halten(e);
+        if (y0 == null) return;
+        const dy = e.touches[0].clientY - y0;
+        if (!dy) return;
+        y0 = null;
+        if (dy < 0 === !!ui.lzKlein) return;
+        fest = true;
+        halten(e);
+        klein(dy < 0);
+      },
+      { passive: false }
+    );
+    sc.addEventListener(
+      'wheel',
+      e => {
+        if (sc.scrollTop > 0 || e.deltaY > 0 === !!ui.lzKlein || !e.deltaY) return;
+        e.preventDefault();
+        klein(e.deltaY > 0);
+      },
+      { passive: false }
     );
   }
   /* Unterseiten: nach rechts wischen = zurück */

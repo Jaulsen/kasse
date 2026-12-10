@@ -91,13 +91,18 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   const ziel = await pg.locator('.lzwahl [data-lzmk]').last().getAttribute('data-lzmk');
   await pg.locator('.lzwahl [data-lzmk]').last().click(); await W(1200); await shot('10_markt_gewaehlt');
   ok(await pg.evaluate(z => ui.page === 'lz_markt' && ui.mz === z && ui.pm === z && !document.querySelector('.lzwahl'), ziel), 'Auswahl übernimmt Markt');
-  // Kasse: Bild geht beim Scrollen weg und kommt oben wieder
+  // Kasse: erst geht das Bild weg, dann scrollen die Produkte; oben weiter ziehen holt das Bild zurück
   await pg.evaluate(() => home()); await W();
-  await pg.evaluate(() => { const g = document.getElementById('gw'); g.scrollTop = 300; }); await W(500);
-  ok(await pg.evaluate(() => app.classList.contains('lzklein')), 'Beim Scrollen geht das Bild weg');
+  const gw = async dy => { const b = await pg.locator('#gw').boundingBox(); await pg.mouse.move(b.x + b.width / 2, b.y + 100); await pg.mouse.wheel(0, dy); await W(500); return pg.evaluate(() => [app.classList.contains('lzklein'), document.getElementById('gw').scrollTop]); };
+  let r = await gw(120); ok(r[0] && r[1] === 0, 'Erst geht das Bild weg, Produkte bleiben stehen');
   await shot('09c_klein');
-  await pg.evaluate(() => { document.getElementById('gw').scrollTop = 0; }); await W(500);
-  ok(await pg.evaluate(() => !app.classList.contains('lzklein')), 'Oben: Bild wieder da');
+  r = await gw(120); ok(r[0] && r[1] > 0, 'Dann scrollen die Produkte');
+  r = await gw(-2000); ok(r[0] && r[1] === 0, 'Hoch scrollen: Bild bleibt erst weg');
+  r = await gw(-120); ok(!r[0], 'Oben weiter ziehen: Bild wieder da');
+  // Kamerafahrt Kasse ↔ Stand ohne Layout-Animation
+  ok(await pg.evaluate(async () => { lzSchritt(1); await new Promise(r => setTimeout(r, 100)); const k = document.querySelector('.lzkopf'); return k.classList.contains('lzueber') && k.getAnimations().length === 0; }), 'Fahrt Kasse → Stand ohne Höhenanimation');
+  await W(1200); ok(await pg.evaluate(() => !document.querySelector('.lzueber') && [...document.querySelectorAll('.lzszene')].every(s => !s.style.height && s.style.getPropertyValue('--ar'))), 'Nach der Fahrt aufgeräumt');
+  await pg.evaluate(() => home()); await W(1200);
   // Unterseite: nach rechts wischen = zurück
   await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="einstellungen"]'); await W();
   await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Unterseite: nach rechts wischen führt zurück');
