@@ -67,7 +67,7 @@ const LZ_FUNKEN = {
     '41.3,44.9 16.7,56.2 51.9,50.9 56.0,58.5 81.9,66.5 50.5,61.8 58.0,39.5 78.5,35.2 98.3,69.8 24.6,17.5 99.3,49.4 31.4,59.1 78.8,48.2 28.7,46.3 45.7,57.3 4.8,41.5 66.2,41.5 50.2,18.3 58.4,24.3 33.8,30.3 88.4,45.3 33.8,16.9'
   ]
 };
-/* Antippbare Gegenstände im Bild: Kachel-Schlüssel, Tippfläche (x, y, Breite, Höhe in % des Bildes), Gold-Kontur (Bild) */
+/* Antippbare Gegenstände im Bild: Kachel-Schlüssel, Tippfläche (x, y, Breite, Höhe in % des Bildes), Gold-Kontur (Bild), Lage der Beschriftung in der Tippfläche (%, sonst unten mittig) */
 const LZ_OBJ = {
   stand: [
     ['standbons', [7.86, 44.94, 40, 16.55], 'stand_kasse'],
@@ -77,7 +77,7 @@ const LZ_OBJ = {
   ],
   markt: [
     ['plan', [3.08, 65.44, 34.7, 18.01], 'markt_personen'],
-    ['struktur', [54.1, 21.25, 42.99, 23.54], 'markt_kran'],
+    ['struktur', [54.1, 21.25, 42.99, 23.54], 'markt_kran', [31, 71]],
     ['auswertung', [62.99, 70.1, 19.91, 6.24], 'markt_geld']
   ]
 };
@@ -96,10 +96,12 @@ const LZ_MA = {
   hud_erk2: [6.84, 8.25, 32.65, 13.63],
   hud_rand: [0.6, 11.69, 98.8, 42.73],
   hud_kreuz: [44.7, 25.04, 10.6, 3.95],
+  markt_ohnestern: [90.43, 35.19, 9.57, 6.6],
+  lilie: [92.15, 35.9, 9, 4.24],
   hud_skala: [96.32, 31.79, 2.56, 15.4]
 };
 /* HUD in Mein Bereich: Rahmen (x, y, Breite in % des Vollbilds) */
-const LZ_HUD = { ich: [51.3, 12.2, 44.7], m1: [37.6, 25.6, 35], m2: [1.7, 25, 35] };
+const LZ_HUD = { m1: [37.6, 30.4, 35], m2: [1.7, 23.1, 35] };
 const LZ_FX = [
   ['schnee', 'Schnee'],
   ['funkeln', 'Funkeln'],
@@ -116,13 +118,33 @@ const lzFxKlassen = () =>
         .join('');
 const lzBewegt = () => !S.ruhig && !!Element.prototype.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const lzMaerkte = () => MAERKTE().filter(m => !m.archiviert && STAENDE().some(s => s.markt_id === m.markt_id));
+/* Märkte nach Marktzeit: laufende und kommende zuerst (der nächste vorn), danach vergangene (der jüngste vorn) */
+const lzMarktTage = m => {
+  const z = (m.zeiten || []).map(x => x.datum).sort();
+  return [z[0] || m.datum_von || '', z[z.length - 1] || m.datum_bis || m.datum_von || ''];
+};
+const lzMaerkte = () => {
+  const h = today();
+  return MAERKTE()
+    .filter(m => !m.archiviert && STAENDE().some(s => s.markt_id === m.markt_id))
+    .map(m => ({ m, t: lzMarktTage(m) }))
+    .sort((a, b) => {
+      const va = a.t[1] < h,
+        vb = b.t[1] < h;
+      if (va !== vb) return va ? 1 : -1;
+      return va ? b.t[1].localeCompare(a.t[1]) : a.t[0].localeCompare(b.t[0]) || a.m.name.localeCompare(b.m.name);
+    })
+    .map(x => x.m);
+};
 function lzMarkt() {
   const l = lzMaerkte();
   if (!l.some(m => m.markt_id === ui.mz)) ui.mz = ((stand() && marktVon(stand())) || l[0] || {}).markt_id;
   return ui.mz;
 }
-const lzStaende = mid => STAENDE().filter(s => s.markt_id === mid);
+const lzStaende = mid =>
+  STAENDE()
+    .filter(s => s.markt_id === mid)
+    .sort((a, b) => a.name.localeCompare(b.name));
 function lzMarktSetzen(mid) {
   ui.mz = mid;
   ui.pm = mid;
@@ -230,6 +252,11 @@ function lzDrei(liste, sel, n = 3) {
   if (sel && !l.some(x => x.id === sel)) l[n - 1] = liste.find(x => x.id === sel) || l[n - 1];
   return l.filter(Boolean);
 }
+/* Was im Bild als Leuchtpunkt steht: Stände mit dem gewählten, Märkte fest nach Marktzeit (unten der nächste, oben der folgende) */
+function lzImBild(i, a) {
+  const n = LZ_ORTE[LZ_FOTO[i]].length;
+  return i === 2 ? lzDrei(a.l, a.sel, n) : a.l.slice(0, n);
+}
 function lzAuswahl(i) {
   if (i === 2)
     return {
@@ -244,12 +271,11 @@ function lzAuswahl(i) {
 function lzOrt(f) {
   const a = lzAuswahl(f === 'markt' ? 2 : 3),
     o = LZ_ORTE[f];
-  const k = lzDrei(a.l, a.sel, o.length).findIndex(x => x.id === a.sel);
+  const k = lzImBild(f === 'markt' ? 2 : 3, a).findIndex(x => x.id === a.sel);
   return k >= 0 ? o[k] : [0.5, 0.5];
 }
 /* Kamerafahrt: Punkt im Foto darüber (a) entspricht Punkt b im Foto der Ebene, s = Vergrößerung */
 function lzAnker(c) {
-  if (c === 'kasse') return { a: [0.278, 0.532], b: [0.345, 0.47], s: 3 };
   if (c === 'stand') return { a: lzOrt('markt'), b: [0.5, 0.56], s: 4.5 };
   return { a: lzOrt('verein'), b: [0.5, 0.58], s: 3 };
 }
@@ -291,7 +317,7 @@ function lzFunkenHtml(f) {
 function lzOrteHtml(i) {
   const a = lzAuswahl(i),
     o = LZ_ORTE[LZ_FOTO[i]];
-  return lzDrei(a.l, a.sel, o.length)
+  return lzImBild(i, a)
     .map((x, k) => {
       const [ox, oy, u] = o[k];
       return `<button class="lzort${u ? ' u' : ''}${x.matt ? ' matt' : ''}" style="left:${ox * 100}%;top:${oy * 100}%" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><i></i><b>${esc(x.n)}</b></button>`;
@@ -346,16 +372,6 @@ function lzPersonen(mid) {
   });
   return p.size;
 }
-function lzSchichtText(kurz) {
-  const ich = S.user.benutzer_id,
-    h = today();
-  const s = ((D && D.schichten) || [])
-    .filter(x => x.benutzer_id === ich && x.status !== 'abgelehnt' && x.datum >= h)
-    .sort((a, b) => (a.datum + (a.von || '')).localeCompare(b.datum + (b.von || '')))[0];
-  if (!s) return 'keine';
-  const ort = (stand(s.stand_id) || {}).name || (MAERKTE().find(m => m.markt_id === s.markt_id) || {}).name || '';
-  return [s.datum === h ? 'Heute' : fmtDate(s.datum), s.ganz ? 'ganztags' : s.von + '–' + s.bis, !kurz && ort].filter(Boolean).join(' · ');
-}
 const lzZahl = (w, e) => `<span class="lzzahl" data-w="${w}"${e ? ' data-eur' : ''}>${e ? eur(w) : w}</span>`;
 /* Zierbild (Kontur, Umrandung) in der Größe und Lage des Zuschnitts */
 const lzMaBild = (k, klasse = 'lzzier') => {
@@ -364,15 +380,20 @@ const lzMaBild = (k, klasse = 'lzzier') => {
 };
 const lzSchild = (k, inhalt) => {
   const [x, y, w] = LZ_HUD[k];
-  return `<div class="lzsch ${k}" style="${k === 'ich' ? `right:${(100 - x - w).toFixed(1)}%` : `left:${x}%`};top:${y}%;width:max(${w}%, ${k === 'ich' ? 190 : 140}px)">${inhalt}</div>`;
+  return `<div class="lzsch ${k}" style="left:${x}%;top:${y}%;width:max(${w}%, 140px)">${inhalt}</div>`;
 };
+/* Info-Feld „Ich“: fest oben rechts im Kopf, nicht am Bild */
+function lzIchHtml(verdeckt) {
+  const a = meineAufgaben().length;
+  return `<div class="lzhud lzhudfix"${verdeckt} aria-hidden="true"><div class="lzsch ich"><b class="lzich">${esc(S.user.name)}</b><div class="lzzeilen"><small>Rolle</small><b>${esc(
+    rolleText()
+  )}</b><small>Aufgaben</small><b>${a ? lzZahl(a) : 'keine'}</b></div></div></div>`;
+}
 /* HUD in Mein Bereich: Rahmen, Schilder und Zierbilder im Foto, Werte live */
 function lzHudHtml(verdeckt) {
   const ms = lzMaerkte().slice(0, 2),
     plan = kann('plan'),
-    ums = kann('auswertung'),
-    a = meineAufgaben().length,
-    w = Object.values(lzUms.werte);
+    ums = kann('auswertung');
   const schilder = ms.map((m, k) => {
     const x = lzUms.werte[m.markt_id];
     return lzSchild(
@@ -380,23 +401,8 @@ function lzHudHtml(verdeckt) {
       `<b>${esc(m.name)}</b><span>${lzStaende(m.markt_id).length} Stände${plan ? ` · ${lzZahl(lzPersonen(m.markt_id))} Pers.` : ''}</span>${ums && x != null ? `<span>${lzZahl(x, true)}</span>` : ''}`
     );
   });
-  const ich = lzSchild(
-    'ich',
-    `<b class="lzich">${esc(S.user.name)}<small>${esc(rolleText())}</small></b><div class="lzzeilen"><small>Schicht</small><b>${esc(lzSchichtText(true))}</b><small>Aufgaben</small><b>${a ? lzZahl(a) : 'keine'}</b>${
-      ums
-        ? `<small>Umsatz Σ</small><b>${
-            w.length
-              ? lzZahl(
-                  w.reduce((x, y) => x + y, 0),
-                  true
-                )
-              : '…'
-          }</b>`
-        : ''
-    }</div>`
-  );
   const dorf = ms.map((m, k) => lzMaBild('hud_dorf' + (k + 1)) + lzMaBild('hud_erk' + (k + 1), 'lzzier lzerk')).join('');
-  return `<div class="lzhud"${verdeckt} aria-hidden="true">${dorf}${lzMaBild('hud_rand')}${lzMaBild('hud_kreuz')}${lzMaBild('hud_skala')}${schilder.join('')}${ich}<span class="lzscan"></span></div>`;
+  return `<div class="lzhud"${verdeckt} aria-hidden="true">${dorf}${lzMaBild('hud_rand')}${lzMaBild('hud_kreuz', 'lzzier lzkreuz')}${lzBewegt() ? '<button class="lzei" data-lzei="kreuz" tabindex="-1" style="left:44%;top:23.5%;width:12%;height:7%"></button><span class="lzping"></span>' : ''}${lzMaBild('hud_skala')}${schilder.join('')}<span class="lzscan"></span></div>`;
 }
 /* Antippbare Gegenstände im Bild (Stand, Markt): nur was die Rolle darf, mit Gold-Kontur */
 function lzObjHtml(i) {
@@ -407,10 +413,73 @@ function lzObjHtml(i) {
   return (LZ_OBJ[f] || [])
     .filter(o => ok[o[0]] && (!ohne || o[0] === 'schichten'))
     .map(
-      ([k, [x, y, w, h], bild]) =>
-        `${lzMaBild(bild, 'lzkontur')}<button class="lzobj" data-lzk="${k}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" aria-label="${esc(ok[k])}"><span class="lzobjt">${esc(ok[k])}</span></button>`
+      ([k, [x, y, w, h], bild, t]) =>
+        `${lzMaBild(bild, 'lzkontur')}<button class="lzobj" data-lzk="${k}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" aria-label="${esc(ok[k])}"><span class="lzobjt"${t ? ` style="left:${t[0]}%;top:${t[1]}%"` : ''}>${esc(ok[k])}</span></button>`
     )
     .join('');
+}
+/* ---------- Versteckt ---------- */
+/* Lichter am Weihnachtsbaum (Markt), x y in % des Bilds */
+const LZ_BAUM =
+  '87.5 50.7 81.5 60.1 88.4 56.8 94.6 43.2 93.9 42.6 90.4 43.5 96.8 53.6 91.1 45.0 98.5 59.4 88.5 57.9 76.0 69.3 83.4 66.0 89.6 45.6 97.0 50.3 94.6 46.7 87.5 59.7 82.9 57.1 91.7 43.2 88.1 60.9 93.7 50.5 88.2 54.4 93.0 64.1 94.1 48.5 97.3 56.5 84.8 62.3 77.7 69.4 95.7 53.4 93.7 45.8 96.0 42.6 90.4 63.3';
+function lzEiHtml(i) {
+  if (!lzBewegt()) return '';
+  const ei = (k, x, y, w, h) => `<button class="lzei" data-lzei="${k}" tabindex="-1" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></button>`;
+  if (i === 2)
+    return `<span class="lzbaum">${LZ_BAUM.match(/\S+ \S+/g)
+      .map((p, k) => {
+        const [x, y] = p.split(' ');
+        return `<i style="left:${x}%;top:${y}%;--d:${((y - 41) / 30).toFixed(2)}s"></i>`;
+      })
+      .join('')}</span>${lzMaBild('markt_ohnestern', 'lzzier lzeistern')}${lzMaBild('lilie', 'lzzier lzlilie')}${ei('baum', 70, 46, 30, 18)}`;
+  const d = new Date(),
+    m = d.getMinutes();
+  return `<span class="lzuhr" style="left:77.49%;top:35.29%"><i style="--r:${((d.getHours() % 12) + m / 60) * 30}deg"></i><i class="m" style="--r:${m * 6}deg"></i></span><span class="lzklang"></span>${ei('turm', 72.5, 27, 10, 13)}`;
+}
+let lzEiTipps = [];
+function lzEi(b) {
+  const k = b.dataset.lzei,
+    box = b.parentElement;
+  if (k === 'baum') {
+    const t = performance.now();
+    lzEiTipps = lzEiTipps.filter(x => t - x < 1500).concat(t);
+    if (lzEiTipps.length < 3) return;
+    lzEiTipps = [];
+    box.classList.add('lzei-an');
+    if (navigator.vibrate) navigator.vibrate([20, 60, 20, 60, 40]);
+    return;
+  }
+  box.classList.remove('lzei-an');
+  void box.offsetWidth;
+  box.classList.add('lzei-an');
+  clearTimeout(b._t);
+  b._t = setTimeout(() => box.classList.remove('lzei-an'), k === 'turm' ? 4200 : 1700);
+  if (k === 'turm') {
+    if (navigator.vibrate) navigator.vibrate([70, 330, 70, 330, 70]);
+    lzGlocke(3);
+  } else if (navigator.vibrate) navigator.vibrate(25);
+}
+/* Glockenschlag, mit Web Audio erzeugt */
+function lzGlocke(n) {
+  try {
+    const A = window.AudioContext || window.webkitAudioContext;
+    const ctx = lzGlocke.ctx || (lzGlocke.ctx = new A());
+    if (ctx.state === 'suspended') ctx.resume();
+    for (let s = 0; s < n; s++) {
+      const t0 = ctx.currentTime + 0.05 + s * 1.1;
+      [0.5, 1, 1.19, 1.5, 2, 2.74].forEach((f, k) => {
+        const o = ctx.createOscillator(),
+          g = ctx.createGain();
+        o.frequency.value = 392 * f;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.12 / (k + 1), t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.6 / (1 + k * 0.4));
+        o.connect(g).connect(ctx.destination);
+        o.start(t0);
+        o.stop(t0 + 2.8);
+      });
+    }
+  } catch (e) {}
 }
 /* Aufbau zeichnen: Rahmen, Zonen, Zahlen zählen hoch */
 function lzHudZeichnen(box) {
@@ -449,6 +518,7 @@ function lzFahrt(box, kette, ort) {
     else if (ort === 'k' && a + b === 7) schritte.push({ hud: b === 4 });
   }
   if (!schritte.length) return 0;
+  if (lzSprung(kette)) return lzSprungFahrt(box, kette, ort);
   const zooms = schritte.filter(st => st.hud == null),
     dz = schritte.length === 1 ? 900 : 560;
   const buehne = f => box.querySelector(`.lzszene[data-lzf="${f}"] .lzbuehne`);
@@ -471,9 +541,10 @@ function lzFahrt(box, kette, ort) {
       letzte = zooms.length - 1;
     const ease = letzte === 0 ? lzEase : n === 0 ? t => t * t : n === letzte ? t => 1 - (1 - t) * (1 - t) : t => t;
     const P = buehne(st.p),
-      C = buehne(st.c),
-      an = lzAnker(st.c);
+      C = buehne(st.c);
     if (!P || !C) return;
+    if (st.c === 'kasse') return anims.push(...lzKassenFlug(box, P, C, st.rein, opt, ease));
+    const an = lzAnker(st.c);
     const rp = P.getBoundingClientRect(),
       rc = C.getBoundingClientRect();
     const A = [rp.left + an.a[0] * rp.width, rp.top + an.a[1] * rp.height],
@@ -503,6 +574,81 @@ function lzFahrt(box, kette, ort) {
     C.classList.add('lzmaske');
     anims.push(P.animate(kp, opt), C.animate(kc, opt));
   });
+  return lzFahrtEnde(box, kette, ort, anims, t0);
+}
+/* Stand ↔ Kasse: die Registrierkasse fliegt als Ausschnitt aus dem Stand-Bild an ihren Platz im Kopfbild, die Bilder blenden über */
+const LZ_REGISTER = { stand: [0.095, 0.455, 0.365, 0.152], kasse: [0.2235, 0.313, 0.245, 0.3437] };
+function lzKassenFlug(box, P, C, rein, opt, ease) {
+  const rp = P.getBoundingClientRect(),
+    rc = C.getBoundingClientRect(),
+    rb = box.getBoundingClientRect();
+  const feld = (r, [x, y, w, h]) => ({ x: r.left - rb.left + x * r.width, y: r.top - rb.top + y * r.height, w: w * r.width, h: h * r.height });
+  const a = feld(rp, LZ_REGISTER.stand),
+    b = feld(rc, LZ_REGISTER.kasse);
+  const flug = document.createElement('div');
+  flug.className = 'lzflug';
+  flug.style.cssText = `left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px`;
+  flug.innerHTML = `<img src="${lzFotoUrl('stand')}" alt="" style="width:${rp.width}px;height:${rp.height}px;left:${-LZ_REGISTER.stand[0] * rp.width}px;top:${-LZ_REGISTER.stand[1] * rp.height}px">`;
+  box.appendChild(flug);
+  const kf = [],
+    kp = [],
+    kc = [];
+  for (let j = 0; j <= 20; j++) {
+    const t = j / 20,
+      u = rein ? ease(t) : 1 - ease(t),
+      k = 1 + (b.w / a.w - 1) * u;
+    kf.push({ offset: t, opacity: 1 - lzGlatt(0.78, 1, u), transform: `translate(${(b.x - a.x) * u}px,${(b.y - a.y) * u}px) scale(${k})` });
+    kp.push({ offset: t, opacity: 1 - lzGlatt(0, rein ? 0.35 : 0.3, u) });
+    kc.push({ offset: t, opacity: lzGlatt(0.35, 0.9, u) });
+  }
+  const f = flug.animate(kf, opt),
+    weg = () => flug.remove();
+  f.finished.then(weg, weg);
+  return [f, P.animate(kp, opt), C.animate(kc, opt)];
+}
+/* Sprung über mehrere Bilder (Ebenen-Punkte): ohne Zwischenbilder, Start zoomt weg, Ziel blendet ein */
+const lzSprung = kette => new Set(kette.map(lzFotoVon)).size > 2;
+function lzSprungFahrt(box, kette, ort) {
+  const a = kette[0],
+    b = kette[kette.length - 1],
+    fa = lzFotoVon(a),
+    fb = lzFotoVon(b),
+    rein = b < a,
+    d = 650,
+    opt = { duration: d, fill: 'forwards', easing: 'cubic-bezier(.45,0,.25,1)' };
+  const sz = f => box.querySelector(`.lzszene[data-lzf="${f}"]`);
+  const A = sz(fa),
+    B = sz(fb);
+  const anims = [];
+  if (A)
+    anims.push(
+      A.animate(
+        [
+          { transform: 'scale(1)', opacity: 1 },
+          { transform: `scale(${rein ? 1.25 : 0.85})`, opacity: 0 }
+        ],
+        opt
+      )
+    );
+  if (B) {
+    B.querySelector('.lzbuehne').style.opacity = '';
+    anims.push(
+      B.animate(
+        [
+          { transform: `scale(${rein ? 0.85 : 1.15})`, opacity: 0 },
+          { transform: 'scale(1)', opacity: 1 }
+        ],
+        opt
+      )
+    );
+  }
+  if (ort === 'k' && (a === 4 || b === 4)) {
+    box.querySelectorAll('.lzhud').forEach(h => anims.push(h.animate([{ opacity: a === 4 ? 1 : 0 }, { opacity: b === 4 ? 1 : 0 }], opt)));
+    if (b === 4) setTimeout(() => lzHudZeichnen(box), d);
+  }
+  return lzFahrtEnde(box, kette, ort, anims, d);
+}
+function lzFahrtEnde(box, kette, ort, anims, t0) {
   const ziel = lzFotoVon(kette[kette.length - 1]),
     lauf = {};
   lzPlan.laeuft = lauf;
@@ -512,6 +658,7 @@ function lzFahrt(box, kette, ort) {
       if (lzPlan.laeuft !== lauf) return;
       lzPlan.laeuft = null;
       box.classList.remove('lzfahrt', 'lzueber');
+      box.querySelectorAll('.warten').forEach(el => el.classList.remove('warten'));
       box.querySelectorAll('.lzszene').forEach(s => (s.dataset.lzf !== ziel ? s.remove() : (s.style.bottom = s.style.height = '')));
       if (ort === 'k' && kette[kette.length - 1] !== 4) box.querySelectorAll('.lzhud').forEach(h => h.remove());
       box.querySelectorAll('.lzbuehne, .lzhud').forEach(el => {
@@ -548,23 +695,31 @@ function lzKopf() {
   if (i === 4 && !unter) lzUmsatzLaden();
   const innen = {};
   if (!unter && i === 1) innen.stand = lzObjHtml(1);
-  if (!unter && i === 2) innen.markt = lzOrteHtml(2) + lzObjHtml(2);
-  if (!unter && i === 3) innen.verein = lzOrteHtml(3);
+  if (!unter && i === 2) innen.markt = lzOrteHtml(2) + lzObjHtml(2) + lzEiHtml(2);
+  if (!unter && i === 3) innen.verein = lzOrteHtml(3) + lzEiHtml(3);
   if (hud) innen.verein = (innen.verein || '') + lzHudHtml(verdeckt);
-  const szene = lzSzenenHtml(kette, 'k', innen) + '<div class="lzschnee" aria-hidden="true"></div>';
-  if (unter) return `<header class="lzkopf schmal e${i}" data-lzkopf>${szene}${lzOben(i)}</header>`;
+  const ichFeld = hud ? lzIchHtml(verdeckt) : '';
+  const szene =
+    lzSzenenHtml(lzSprung(kette) ? [kette[0], kette[kette.length - 1]] : kette, 'k', innen) + '<div class="lzschnee" aria-hidden="true"></div>';
+  app.classList.toggle('lzunter', unter);
+  app.classList.toggle('lzrueck', !!ui.lzRueck);
+  ui.lzRueck = false;
+  /* Unterseite: Glaskarten über dem unscharfen Bild der Ebene */
+  if (unter)
+    return `<div class="lzhinter" aria-hidden="true"><img src="${lzFotoUrl(LZ_FOTO[i])}" alt="" style="object-position:${LZ_FOKUS[LZ_FOTO[i]].map(v => v * 100 + '%').join(' ')}"></div><header class="lzkopf schmal e${i}" data-lzkopf>${lzOben(i)}</header>`;
   const a = lzAuswahl(i),
-    n = a ? a.l.length - LZ_ORTE[LZ_FOTO[i]].length : 0;
+    rest = a ? a.l.filter(x => !lzImBild(i, a).some(y => y.id === x.id)) : [],
+    n = rest.length;
   const voll = i > 0,
     titel = i === 4 ? '' : `<div class="lztitel${ein}"><b>${esc(lzTitel(i)[0])}</b><small>${esc(lzTitel(i)[1])}</small></div>`;
-  const unten = i >= 3 ? `<div class="lzvollunten${kette.length > 1 ? '' : ein}">${lzKachelHtml(i)}${i === 4 ? lzFuss() : ''}</div>` : '';
+  const unten = i >= 3 ? `<div class="lzvollunten${kette.length > 1 ? ' warten' : ein}">${lzKachelHtml(i)}${i === 4 ? lzFuss() : ''}</div>` : '';
   return `<header class="lzkopf${voll ? ' voll' : ''} e${i}" data-lzkopf>
-    ${szene}
+    ${szene}${ichFeld}
     ${lzOben(i)}
     ${titel}
-    ${n > 0 ? `<button class="lzchip lzmehr" data-lzmehr>+${n}</button>` : ''}
+    ${n > 0 ? `<button class="lzmehr" data-lzmehr><i></i>+${n}</button>` : ''}
     ${unten}
-    ${n > 0 && ui.lzWahl ? lzWahlHtml(a) : ''}
+    ${n > 0 && ui.lzWahl ? lzWahlHtml(Object.assign({}, a, { l: rest })) : ''}
   </header>`;
 }
 
@@ -609,7 +764,7 @@ function lzWahlHtml(a) {
 }
 
 /* Wischen: Finger (Touch) oder Maus; fn(dx, dy, start) am Ende der Bewegung */
-function lzGeste(el, fn, beimStart) {
+function lzGeste(el, fn, beimStart, nurMaus) {
   let s0 = null;
   const an = (x, y, t) => {
     s0 = Object.assign({ x, y }, beimStart ? beimStart(t) : {});
@@ -620,16 +775,18 @@ function lzGeste(el, fn, beimStart) {
     s0 = null;
     fn(x - st.x, y - st.y, st);
   };
-  el.addEventListener(
-    'touchstart',
-    e => {
-      if (e.touches.length === 1) an(e.touches[0].clientX, e.touches[0].clientY, e.target);
-      else s0 = null;
-    },
-    { passive: true }
-  );
-  el.addEventListener('touchend', e => ende(e.changedTouches[0].clientX, e.changedTouches[0].clientY), { passive: true });
-  el.addEventListener('touchcancel', () => (s0 = null), { passive: true });
+  if (!nurMaus) {
+    el.addEventListener(
+      'touchstart',
+      e => {
+        if (e.touches.length === 1) an(e.touches[0].clientX, e.touches[0].clientY, e.target);
+        else s0 = null;
+      },
+      { passive: true }
+    );
+    el.addEventListener('touchend', e => ende(e.changedTouches[0].clientX, e.changedTouches[0].clientY), { passive: true });
+    el.addEventListener('touchcancel', () => (s0 = null), { passive: true });
+  }
   el.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'mouse') return;
     an(e.clientX, e.clientY, e.target);
@@ -638,6 +795,74 @@ function lzGeste(el, fn, beimStart) {
       capture: true
     });
   });
+}
+/* Seite mit dem Finger nach rechts hinausschieben: weit genug oder schnell = zurück, sonst zurückfedern */
+function lzZiehen(pg, zurueck) {
+  let x0 = 0,
+    y0 = 0,
+    t0 = 0,
+    zug = null,
+    dx = 0;
+  const setze = (x, weich) => {
+    pg.style.transition = weich ? 'transform .22s cubic-bezier(.2,.8,.2,1)' : 'none';
+    pg.style.transform = x ? `translateX(${x}px)` : '';
+  };
+  pg.addEventListener(
+    'touchstart',
+    e => {
+      zug = e.touches.length === 1 && !lzScrolltQuer(e.target, pg) ? null : false;
+      x0 = e.touches[0].clientX;
+      y0 = e.touches[0].clientY;
+      t0 = performance.now();
+      dx = 0;
+    },
+    { passive: true }
+  );
+  pg.addEventListener(
+    'touchmove',
+    e => {
+      if (zug === false) return;
+      dx = e.touches[0].clientX - x0;
+      const dy = e.touches[0].clientY - y0;
+      if (zug === null) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        zug = dx > 0 && dx > Math.abs(dy) * 1.4;
+        if (!zug) return;
+        pg.classList.add('lzzug');
+      }
+      if (e.cancelable) e.preventDefault();
+      setze(Math.max(0, dx));
+    },
+    { passive: false }
+  );
+  const los = () => {
+    if (!zug) return (zug = null);
+    zug = null;
+    const w = pg.offsetWidth,
+      v = dx / Math.max(1, performance.now() - t0);
+    if (dx > w * 0.3 || (dx > 40 && v > 0.5)) {
+      setze(w, true);
+      setTimeout(() => {
+        zurueck();
+        if (pg.isConnected) {
+          setze(0, true);
+          pg.classList.remove('lzzug');
+        }
+      }, 200);
+    } else {
+      setze(0, true);
+      pg.classList.remove('lzzug');
+    }
+  };
+  pg.addEventListener('touchend', los, { passive: true });
+  pg.addEventListener('touchcancel', los, { passive: true });
+  /* Maus: wie bisher wischen */
+  lzGeste(
+    pg,
+    (dx, dy, st) => !st.quer && lzQuer(dx, dy) && dx > 0 && zurueck(),
+    t => ({ quer: lzScrolltQuer(t, pg) }),
+    true
+  );
 }
 const lzQuer = (dx, dy) => Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4;
 /* Liegt der Start in etwas, das selbst waagrecht scrollt (z. B. Personalplan)? */
@@ -662,6 +887,7 @@ function lzBind(root) {
   app.style.setProperty('--lzt', (performance.now() / 1000).toFixed(2));
   const unter = lzUnterseite();
   const zurueck = () => {
+    ui.lzRueck = true;
     const b = root.querySelector('.page [data-back]');
     if (b) b.click();
     else if (ui.service) lzServiceZu();
@@ -744,14 +970,18 @@ function lzBind(root) {
       { passive: false }
     );
   }
-  /* Unterseiten: nach rechts wischen = zurück */
+  /* Unterseiten: die Seite folgt dem Finger nach rechts und gibt den Weg zurück frei */
   const pg = unter && (root.querySelector('.page') || root.querySelector('#gw'));
-  if (pg)
-    lzGeste(
-      pg,
-      (dx, dy, st) => !st.quer && lzQuer(dx, dy) && dx > 0 && zurueck(),
-      t => ({ quer: lzScrolltQuer(t, pg) })
-    );
+  if (pg) {
+    lzZiehen(pg, zurueck);
+    root.querySelectorAll('.page [data-back]').forEach(b => b.addEventListener('pointerdown', () => (ui.lzRueck = true)));
+  }
+  root.querySelectorAll('[data-lzei]').forEach(b =>
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      lzEi(b);
+    })
+  );
   lzKachelBind(root);
   if (DEMO && !unter && lzEbene() === 4) bindDemo(root);
   root.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', () => verlassen(home)));

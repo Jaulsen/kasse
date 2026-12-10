@@ -55,7 +55,8 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await wisch('[data-lzkopf]', -160); await W(900); await shot('06_ich');
   ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
   ok(await pg.locator('.lzsch.ich').count() === 1 && await pg.locator('.lzsch:not(.ich)').count() >= 1 && await pg.locator('.lzhud .lzzier').count() >= 3, 'HUD mit Schildern, Rahmen und Werten');
-  ok((await pg.locator('.lzsch.ich').textContent()).includes('Umsatz'), 'HUD: Umsatz für Admin');
+  { const t = await pg.locator('.lzsch.ich').textContent(); ok(t.includes('Rolle') && t.includes('Aufgaben') && !t.includes('Umsatz') && !t.includes('Schicht'), 'HUD: Ich mit Name, Rolle, Aufgaben'); }
+  ok(await pg.waitForFunction(() => /€/.test(document.querySelector('.lzsch:not(.ich)').textContent), null, { timeout: 5000 }).then(() => true, () => false), 'HUD: Umsatz am Markt für Admin');
   await wisch('[data-lzkopf]', 160); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Zurückwischen');
   // Unterseite: schmale Bildleiste, Zurück zur Ebene
   await pg.click('[data-lzk="einstellungen"]'); await W(); await shot('07_einstellungen');
@@ -78,14 +79,16 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   }); await W(1200);
   ok(await pg.locator('[data-lzmehr]').count() === 1, '+N bei mehr als 3 Ständen');
   await pg.click('[data-lzmehr]'); await W(); await shot('08_wahl_stand');
-  ok(await pg.evaluate(() => document.querySelectorAll('.lzwahl [data-lzst]').length === lzStaende(lzMarkt()).length), 'Auswahlliste mit allen Ständen');
-  await pg.locator('.lzwahl [data-lzst="sTD"]').click(); await W(1200);
-  ok(await pg.evaluate(() => ui.page === 'lz_stand' && S.stand_id === 'sTD'), 'Stand aus der Liste gewählt');
+  ok(await pg.evaluate(() => { const im = [...document.querySelectorAll('.lzort[data-lzst]')].map(b => b.dataset.lzst), l = [...document.querySelectorAll('.lzwahl [data-lzst]')].map(b => b.dataset.lzst); return l.length === lzStaende(lzMarkt()).length - im.length && !l.some(x => im.includes(x)); }), 'Auswahlliste ohne die Stände im Bild');
+  ok(await pg.evaluate(() => { const n = lzStaende(lzMarkt()).map(s => s.name); return n.join() === [...n].sort((a, b) => a.localeCompare(b)).join(); }), 'Stände alphabetisch');
+  const zielSt = await pg.locator('.lzwahl [data-lzst]').first().getAttribute('data-lzst');
+  await pg.locator('.lzwahl [data-lzst]').first().click(); await W(1200);
+  ok(await pg.evaluate(z => ui.page === 'lz_stand' && S.stand_id === z, zielSt), 'Stand aus der Liste gewählt');
   await pg.evaluate(() => go('lz_verein')); await W(1200);
   const nM = await pg.evaluate(() => lzMaerkte().length);
   ok(nM > 2 && await pg.locator('[data-lzmehr]').count() === 1, '+N bei mehr als 2 Märkten');
   await pg.click('[data-lzmehr]'); await W(); await shot('08_wahl_markt');
-  ok(await pg.locator('.lzwahl .lzwzeile').count() === nM, 'Auswahlliste mit allen Märkten');
+  ok(await pg.locator('.lzwahl .lzwzeile').count() === nM - 2, 'Auswahlliste ohne die Märkte im Bild');
   await pg.click('.lzwahl', { position: { x: 20, y: 20 } }); await W(); ok(await pg.locator('.lzwahl').count() === 0, 'Daneben tippen schließt');
   await pg.click('[data-lzmehr]'); await W();
   const ziel = await pg.locator('.lzwahl [data-lzmk]').last().getAttribute('data-lzmk');
@@ -101,11 +104,44 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   r = await gw(-120); ok(!r[0], 'Oben weiter ziehen: Bild wieder da');
   // Kamerafahrt Kasse ↔ Stand ohne Layout-Animation
   ok(await pg.evaluate(async () => { lzSchritt(1); await new Promise(r => setTimeout(r, 100)); const k = document.querySelector('.lzkopf'); return k.classList.contains('lzueber') && k.getAnimations().length === 0; }), 'Fahrt Kasse → Stand ohne Höhenanimation');
+  ok(await pg.evaluate(() => !!document.querySelector('.lzflug')), 'Fahrt Kasse → Stand: Kasse fliegt an ihren Platz');
   await W(1200); ok(await pg.evaluate(() => !document.querySelector('.lzueber') && [...document.querySelectorAll('.lzszene')].every(s => !s.style.height && s.style.getPropertyValue('--ar'))), 'Nach der Fahrt aufgeräumt');
+  await pg.evaluate(() => home()); await W(1200);
+  // Sprung über die Ebenen-Punkte: ohne Zwischenbilder
+  ok(await pg.evaluate(async () => { lzZu(4); await new Promise(r => setTimeout(r, 80)); return [...document.querySelectorAll('.lzszene')].map(s => s.dataset.lzf).sort().join(); }) === 'kasse,verein', 'Sprung Kasse → Mein Bereich ohne Zwischenbilder');
+  await W(1500);
+  ok(await pg.evaluate(() => !document.querySelector('.lzfahrt') && document.querySelectorAll('.lzszene').length === 1 && !document.querySelector('.lzvollunten.warten')), 'Sprung: danach aufgeräumt');
+  // Versteckt
+  await pg.click('[data-lzei="kreuz"]', { force: true }); await W(200); ok(await pg.evaluate(() => document.querySelector('.lzhud').classList.contains('lzei-an')), 'Fadenkreuz: Ziel-Ping');
+  await pg.evaluate(() => go('lz_markt')); await W(1200);
+  for (let k = 0; k < 3; k++) await pg.click('[data-lzei="baum"]', { force: true });
+  ok(await pg.evaluate(() => document.querySelector('[data-lzei="baum"]').parentElement.classList.contains('lzei-an')), 'Baum: dreimal tippen, Lilie');
+  await pg.evaluate(() => go('lz_verein')); await W(1200);
+  await pg.click('[data-lzei="turm"]', { force: true }); await W(200);
+  ok(await pg.evaluate(() => document.querySelector('.lzuhr').parentElement.classList.contains('lzei-an')), 'Turmuhr: Glocken');
+  await pg.evaluate(() => toast('Test')); await W(100);
+  ok(await pg.evaluate(() => getComputedStyle(document.querySelector('.toast')).backgroundColor !== getComputedStyle(document.querySelector('.toast')).color), 'Meldung lesbar im dunklen Design');
   await pg.evaluate(() => home()); await W(1200);
   // Unterseite: nach rechts wischen = zurück
   await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="einstellungen"]'); await W();
+  ok(await pg.evaluate(() => app.classList.contains('lzunter') && !!document.querySelector('.lzhinter img') && getComputedStyle(document.querySelector('.page')).backgroundColor === 'rgba(0, 0, 0, 0)' && !document.querySelector('.lzkopf.schmal .lzszene')), 'Unterseite: Glaskarten über unscharfem Bild');
+  await shot('11b_glas');
   await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'lz_verein'), 'Unterseite: nach rechts wischen führt zurück');
+  // Touch: Seite folgt dem Finger, kurz = zurückfedern, weit = zurück
+  const zieh = dx => pg.evaluate(async dx => {
+    const el = document.querySelector('.page .pbody'), r = el.getBoundingClientRect(), y = r.top + 100;
+    const T = x => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+    const ev = (typ, x) => el.dispatchEvent(new TouchEvent(typ, { touches: typ === 'touchend' ? [] : [T(x)], changedTouches: [T(x)], bubbles: true, cancelable: true }));
+    ev('touchstart', 40);
+    for (let k = 1; k <= 8; k++) { ev('touchmove', 40 + (dx * k) / 8); await new Promise(r => setTimeout(r, 40)); }
+    const tr = document.querySelector('.page').style.transform;
+    ev('touchend', 40 + dx);
+    await new Promise(r => setTimeout(r, 600));
+    return [tr, ui.page];
+  }, dx);
+  await pg.click('[data-lzk="einstellungen"]'); await W();
+  let z = await zieh(60); ok(/translateX\(60px\)/.test(z[0]) && z[1] === 'einstellungen', 'Touch: Seite folgt dem Finger, kurz = bleibt');
+  z = await zieh(240); ok(z[1] === 'lz_verein', 'Touch: weit gezogen = zurück');
   // Glocke
   await pg.click('.lzglocke'); await W(); await shot('11_hinweise');
   ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Glocke öffnet Nachrichten');
@@ -147,14 +183,14 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
     ok(await pg.locator('.lzhud').count() === 0, 'Helfer: Markt ohne HUD');
   }
   await pg.evaluate(() => go('lz_ich')); await W(900);
-  ok(!(await pg.locator('.lzsch.ich').textContent()).includes('Umsatz'), 'HUD: kein Umsatz ohne Recht');
+  ok(!/€/.test(await pg.locator('.lzhud:not(.lzhudfix)').textContent()), 'HUD: kein Umsatz ohne Recht');
   // Effekte einzeln abschalten
   await pg.evaluate(() => go('anzeige')); await W();
   ok(await pg.locator('[data-lzfx]').count() === 4, 'Effekte einzeln schaltbar');
   await pg.click('[data-lzfx="schnee"]'); await W();
   ok(await pg.evaluate(() => !app.classList.contains('lzfx-schnee') && app.classList.contains('lzfx-funkeln')), 'Schnee aus, Funkeln bleibt');
   await pg.click('[data-lzfx="schnee"]'); await W();
-  await pg.evaluate(() => { S.ui = 'modern'; S.ruhig = true; render(); }); await W();
+  await pg.evaluate(() => { S.ui = 'modern'; S.ruhig = true; go('lz_markt'); }); await W();
   ok(await pg.evaluate(() => !/lzfx-/.test(app.className) && getComputedStyle(document.querySelector('.lzfunken i')).display === 'none'), 'Bewegung aus: keine Effekte');
   await pg.evaluate(() => lzZu(1)); await W(100);
   ok(await pg.evaluate(() => document.querySelectorAll('[data-lzkopf] .lzszene').length) === 1, 'Bewegung aus: Wechsel ohne Fahrt');
