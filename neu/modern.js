@@ -330,6 +330,12 @@ async function lzUmsatzLaden() {
   lzUms.laden = false;
   if (!gut || ui.page !== 'lz_ich') return;
   if (lzPlan.laeuft) lzPlan.danach = true;
+  else lzNeuNachHud();
+}
+/* Neuzeichnen erst nach dem Aufbau des HUD, sonst bricht der Aufbau mittendrin ab */
+function lzNeuNachHud() {
+  const w = (lzPlan.hudEnde || 0) - performance.now();
+  if (w > 0) setTimeout(lzNeuNachHud, w + 50);
   else render();
 }
 function lzPersonen(mid) {
@@ -409,6 +415,7 @@ function lzObjHtml(i) {
 /* Aufbau zeichnen: Rahmen, Zonen, Zahlen zählen hoch */
 function lzHudZeichnen(box) {
   if (S.ruhig || lzAus('hud')) return;
+  lzPlan.hudEnde = performance.now() + 1500;
   box.querySelectorAll('.lzhud').forEach(h => h.classList.add('zeichnen'));
   box.querySelectorAll('.lzzahl').forEach(el => {
     const w = +el.dataset.w,
@@ -514,7 +521,7 @@ function lzFahrt(box, kette, ort) {
       anims.forEach(a => a.cancel());
       if (lzPlan.danach) {
         lzPlan.danach = false;
-        render();
+        lzNeuNachHud();
       }
     },
     () => {}
