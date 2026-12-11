@@ -1,23 +1,67 @@
-/* Weihnachtsmarkt-Kasse · App 2.6 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
+/* Weihnachtsmarkt-Kasse · App 3.0 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
 'use strict';
 
 const CFG = window.KASSE_CONFIG || {};
 const API = (CFG.API_URL || '').trim();
+/* Vorschau (Seitenversion): läuft immer im Übungsmodus, mit eigenen Speicherplätzen */
+const VORSCHAU = !!CFG.VORSCHAU;
+const PRE = VORSCHAU ? 'wmk3-' : 'wmk-';
 /* Übungsmodus: die App läuft komplett auf dem Gerät, nichts geht ins Sheet */
-const UEBUNG = (() => {
-  try {
-    return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung');
-  } catch (e) {
-    return false;
-  }
-})();
+const UEBUNG =
+  VORSCHAU ||
+  (() => {
+    try {
+      return /[?&]uebung=1/.test(location.search) && !!sessionStorage.getItem('wmk-uebung');
+    } catch (e) {
+      return false;
+    }
+  })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = '2.8';
+const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
-const KEY_STATE = UEBUNG ? 'wmk-ueb' : 'wmk-v2',
-  KEY_DATA = UEBUNG ? 'wmk-ueb-stamm' : 'wmk-stamm-v2';
-const ROLLEN = { Helfer: 1, Standleitung: 2, Marktleitung: 3, Admin: 4 };
+const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
+  KEY_DATA = UEBUNG ? PRE + 'ueb-stamm' : 'wmk-stamm-v2';
+const ROLLEN = ['Helfer', 'Standleitung', 'Marktleitung', 'Admin'];
+/* Rechte zum Anpassen: [Schlüssel, Bezeichnung, Stufen (leer = an/aus)] */
+const RECHTE = [
+  ['kassieren', 'Kassieren'],
+  ['stand', 'Stand einrichten', [['alle', 'alle Stände']]],
+  [
+    'markt',
+    'Markt einrichten',
+    [
+      ['neu', 'Märkte anlegen'],
+      ['alle', 'alle Märkte']
+    ]
+  ],
+  ['plan', 'Personalplan'],
+  ['bons', 'Bons verwalten'],
+  ['auswertung', 'Auswertung'],
+  ['nachrichten', 'Nachrichten senden'],
+  ['einladen', 'Personen einladen'],
+  ['vergeben', 'Rechte vergeben'],
+  [
+    'produkte',
+    'Produkte',
+    [
+      ['vorschlagen', 'vorschlagen'],
+      ['verwalten', 'verwalten']
+    ]
+  ],
+  ['admin', 'Admin (Verein)']
+];
+const STUFEN = Object.fromEntries(RECHTE.filter(r => r[2]).map(r => [r[0], [''].concat(r[2].map(x => x[0]))]));
+const ALLES = { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, auswertung: true };
+/* Rollen sind Vorlagen (wie auf der Schnittstelle) */
+const VORLAGEN = {
+  Helfer: { kassieren: true },
+  Standleitung: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, produkte: 'vorschlagen' },
+  Marktleitung: Object.assign({}, ALLES, { produkte: 'verwalten', stand: 'alle', markt: 'neu' }),
+  Admin: Object.assign({}, ALLES, { admin: true, produkte: 'verwalten', stand: 'alle', markt: 'alle' })
+};
+/* a enthält höchstens die Rechte von b */
+const rechteTeil = (a, b) => RECHTE.every(([k]) => (STUFEN[k] ? STUFEN[k].indexOf(a[k] || '') <= STUFEN[k].indexOf(b[k] || '') : !a[k] || b[k]));
 
 /* ---------- Hilfen ---------- */
 function uid() {
@@ -43,7 +87,6 @@ const toMin = hm => {
   const p = String(hm || '').split(':');
   return Number(p[0]) * 60 + Number(p[1] || 0);
 };
-const fmtCode = c => String(c).slice(0, 3) + ' ' + String(c).slice(3);
 const initials = n =>
   n
     .replace(/\(.*?\)/g, '')
@@ -68,13 +111,13 @@ function lsSet(k, v) {
   }
 }
 
-const IDB = (() => {
+const idbOeffnen = name => {
   let dbp = null;
   const open = () =>
     dbp ||
     (dbp = new Promise((res, rej) => {
       try {
-        const r = indexedDB.open('wmk-dateien', 1);
+        const r = indexedDB.open(name, 1);
         r.onupgradeneeded = () => r.result.createObjectStore('d');
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
@@ -114,7 +157,8 @@ const IDB = (() => {
         )
         .catch(() => ({}))
   };
-})();
+};
+const IDB = idbOeffnen(PRE + 'dateien');
 const IMG = {};
 
 /* ---------- Zustand ---------- */
@@ -140,6 +184,8 @@ const defaultState = () => ({
 });
 let S = Object.assign(defaultState(), lsGet(KEY_STATE) || {});
 let D = lsGet(KEY_DATA);
+// Datenbestand aus 2.x (anderes Format) nicht weiterverwenden, beim ersten Abgleich neu laden
+if (D && !/^3\./.test(String(D.version || ''))) D = null;
 let ui = {
   page: null,
   drawer: false,
@@ -177,6 +223,8 @@ function keepDevice() {
     schrift: S.schrift,
     kachel: S.kachel,
     ruhig: S.ruhig,
+    ui: S.ui,
+    lzAus: S.lzAus,
     uhr: S.uhr,
     installGezeigt: S.installGezeigt,
     rundgang: S.rundgang
@@ -204,7 +252,9 @@ const standName = id => {
   return s ? s.name : '';
 };
 const role = () => (S.user && S.user.rolle) || 'Helfer';
-const rang = () => ROLLEN[role()] || 1;
+/* Eigene Rechte (Rolle als Vorlage, ggf. angepasst) */
+const R = () => (S.user && S.user.rechte) || {};
+const kann = k => !!R()[k];
 const leitet = (sid = S.stand_id) => !!(sid && D && D.rechte && D.rechte.staende.includes(sid));
 const eigeneHinweise = () => ((D && D.hinweise) || []).filter(h => !h.fremd);
 const fremdeHinweise = () => ((D && D.hinweise) || []).filter(h => h.fremd);
@@ -222,38 +272,26 @@ const meineAufgaben = () => ((D && D.checklisten) || []).filter(c => c.zustaendi
 const online = () => net.ok !== false;
 const GRUPPEN_L = () => (D && D.gruppen) || [];
 const gruppeName = id => (GRUPPEN_L().find(g => g.gruppe_id === id) || {}).name || '';
-/* Zugang über die eigene Schicht: rechnet die App selbst, damit es auch ohne Netz geht */
-function schichtJetzt(sid) {
+/* Eigene Schicht heute mit zugeordnetem Stand (für den Start an diesem Stand) */
+function schichtJetzt() {
   const pf = E().puffer_min || 30,
-    t = today(),
     m = nowMin(),
     ich = S.user && S.user.benutzer_id;
   return ((D && D.schichten) || []).find(
-    s =>
-      s.benutzer_id === ich &&
-      s.status === 'geplant' &&
-      s.datum === t &&
-      (!sid || s.stand_id === sid) &&
-      m >= toMin(s.von) - pf &&
-      m <= toMin(s.bis) + pf
+    s => s.benutzer_id === ich && s.datum === today() && s.stand_id && (s.ganz || (m >= toMin(s.von) - pf && m <= toMin(s.bis) + pf))
   );
 }
-/* Ohne Code und Schicht: nach Schichtende oder als Aushilfe weiter kassieren, jeder Bon geht zur Bestätigung */
-const gesperrt = sid => ((D && D.gesperrt) || []).includes(sid);
-function kassenModus(sid = S.stand_id) {
-  if (!sid || leitet(sid) || (S.zugang || {})[sid] === today() || schichtJetzt(sid) || gesperrt(sid)) return null;
+/* Kassieren: mit Recht an allen Ständen, an denen man heute eingeteilt ist (den ganzen Tag), oder als Leitung */
+function eingeteilt(sid) {
   const ich = S.user && S.user.benutzer_id,
-    m = nowMin();
-  if (
-    ((D && D.schichten) || []).some(
-      s => s.benutzer_id === ich && s.stand_id === sid && s.datum === today() && s.status === 'geplant' && toMin(s.bis) < m
-    )
-  )
-    return 'nachschicht';
-  if (S.aushilfe && S.aushilfe[sid] === today()) return 'aushilfe';
-  return null;
+    m = (stand(sid) || {}).markt_id;
+  // ohne zugeordneten Stand: an allen Ständen des Markts
+  return ((D && D.schichten) || []).some(
+    s => s.benutzer_id === ich && s.datum === today() && (s.stand_id ? s.stand_id === sid : (s.markt_id || (stand(s.stand_id) || {}).markt_id) === m)
+  );
 }
-const needsCode = sid => !leitet(sid) && (S.zugang || {})[sid] !== today() && !schichtJetzt(sid) && !kassenModus(sid);
+const darfKassieren = (sid = S.stand_id) =>
+  !!sid && kann('kassieren') && ((S.zugang || {})[sid] === today() || eingeteilt(sid) || leitet(sid) || darfStand(sid));
 
 function preis(p, st = stand()) {
   if (!p) return 0;
@@ -277,11 +315,13 @@ function sortimentFor(st) {
     .filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
     .sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.sortierung - b.sortierung);
 }
-function inStandzeit(st, d = new Date()) {
+/* Zeiten legt der Markt fest; sie gelten für alle seine Stände */
+const marktZeiten = mid => (MAERKTE().find(m => m.markt_id === mid) || {}).zeiten || [];
+function inMarktzeit(st, d = new Date()) {
   const tag = d.toLocaleDateString('sv-SE'),
     m = d.getHours() * 60 + d.getMinutes(),
     pf = E().puffer_min || 30;
-  return ((st && st.standzeiten) || []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
+  return (st ? marktZeiten(st.markt_id) : []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
 }
 function cartLines() {
   return Object.entries(S.cart)
@@ -417,23 +457,36 @@ function lokal(en) {
   if (!D || en.typ !== 'Aktion') return;
   const d = en.data;
   if (d.aktion === 'schicht_speichern') {
+    // wie auf der Schnittstelle: ein Eintrag je Person, Markt und Tag
     const s = d.schicht,
       l = D.schichten || (D.schichten = []);
-    const i = l.findIndex(x => x.schicht_id === s.schicht_id);
-    const pers = (D.personen || []).find(p => p.benutzer_id === s.benutzer_id);
-    const neu = Object.assign({}, i >= 0 ? l[i] : {}, s, {
-      name: s.benutzer_id ? (pers ? pers.name : S.user.name) : s.platzhalter,
-      platzhalter: !s.benutzer_id,
-      status: leitet(s.stand_id) ? 'geplant' : 'vorgeschlagen',
+    const bid = s.benutzer_id === undefined ? S.user.benutzer_id : s.benutzer_id;
+    const mid = s.markt_id || (stand(s.stand_id) || {}).markt_id;
+    const name = bid ? personName(bid) || S.user.name : s.platzhalter;
+    const i = l.findIndex(
+      x =>
+        x.schicht_id === s.schicht_id ||
+        ((x.markt_id || (stand(x.stand_id) || {}).markt_id) === mid &&
+          x.datum === s.datum &&
+          (bid ? x.benutzer_id === bid : !x.benutzer_id && x.name === name))
+    );
+    const alt = i >= 0 ? l[i] : {};
+    const neu = Object.assign({}, alt, s, {
+      schicht_id: alt.schicht_id || s.schicht_id,
+      markt_id: mid,
+      benutzer_id: bid,
+      stand_id: s.stand_id !== undefined ? s.stand_id : alt.stand_id || '',
+      ganz: s.ganz !== false,
+      von: s.ganz !== false ? '' : s.von,
+      bis: s.ganz !== false ? '' : s.bis,
+      name,
+      platzhalter: !bid,
       lokal: true
     });
     if (i >= 0) l[i] = neu;
     else l.push(neu);
   } else if (d.aktion === 'schicht_loeschen') {
-    if (d.anfrage) {
-      const x = (D.schichten || []).find(y => y.schicht_id === d.schicht_id);
-      if (x) x.loeschen = true;
-    } else D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
+    D.schichten = (D.schichten || []).filter(x => x.schicht_id !== d.schicht_id);
   } else if (d.aktion === 'nachricht_gelesen') {
     (D.nachrichten || []).forEach(n => {
       if (d.id === 'alle' || n.id === d.id) n.gelesen = true;
@@ -481,8 +534,6 @@ function lokal(en) {
     }
   }
 }
-const wartet = id => S.queue.some(q => q.typ === 'Aktion' && ((q.data.schicht && q.data.schicht.schicht_id === id) || q.data.schicht_id === id));
-
 async function sync() {
   if (net.syncing) {
     net.again = true;
@@ -585,9 +636,16 @@ function applyStamm(st) {
     } else throw new Error(st.fehler);
     return;
   }
-  if (!st.version || !/^2\.[1-9]/.test(String(st.version))) throw new Error('Schnittstelle ist noch Version ' + (st.version || '1.x'));
+  if (!st.version || !/^3\./.test(String(st.version))) throw new Error('Schnittstelle ist noch Version ' + (st.version || '1.x'));
   if (st.benutzer)
-    Object.assign(S.user, { rolle: st.benutzer.rolle, status: st.benutzer.status, name: st.benutzer.name, gruppe_id: st.benutzer.gruppe_id || '' });
+    Object.assign(S.user, {
+      rolle: st.benutzer.rolle,
+      rechte: st.benutzer.rechte || {},
+      angepasst: !!st.benutzer.angepasst,
+      status: st.benutzer.status,
+      name: st.benutzer.name,
+      gruppe_id: st.benutzer.gruppe_id || ''
+    });
   if (!st.benutzer || st.benutzer.status !== 'aktiv') return;
   if (st.gleich && D) {
     D.v = st.v;
@@ -597,7 +655,6 @@ function applyStamm(st) {
   if (!(st.unveraendert && D)) {
     D = {
       einstellungen: st.einstellungen,
-      aufgaben: st.aufgaben,
       kategorien: st.kategorien,
       produkte: st.produkte,
       maerkte: st.maerkte,
@@ -609,6 +666,7 @@ function applyStamm(st) {
     };
   }
   Object.assign(D, {
+    version: st.version,
     v: st.v || '',
     rechte: st.rechte,
     hinweise: st.hinweise || [],
@@ -621,9 +679,7 @@ function applyStamm(st) {
   });
   S.queue.forEach(lokal);
   lsSet(KEY_DATA, D);
-  const hatte = S.stand_id && !needsCode(S.stand_id);
   S.zugang = st.zugang || {};
-  if (hatte && needsCode(S.stand_id)) ui.msg = 'Freischaltung beendet.';
   if (S.stand_id && !stand()) S.stand_id = null;
   autoStand();
 }
@@ -637,7 +693,7 @@ function autoStand() {
   S.cart = {};
   ui.kat = 'Alle';
   ui.q = '';
-  setTimeout(() => toast('Deine Schicht: ' + esc(s.aufgabe) + ' · ' + esc(standName(s.stand_id))), 50);
+  setTimeout(() => toast('Deine Schicht: ' + esc(standName(s.stand_id))), 50);
 }
 /* Fotos machen Einträge groß: dann weniger je Übertragung */
 function batch1(q) {
@@ -758,6 +814,8 @@ function chipHtml() {
   const n = S.queue.length,
     off = !online();
   const label = off ? 'Offline' + (n ? ', ' + n + ' wartend' : '') : n ? n + ' werden übertragen' : 'Verbunden, alles übertragen';
+  if (modern())
+    return `<button class="lznetz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}"><i></i>${off ? 'Offline' : n ? n + ' wartend' : 'Online'}</button>`;
   return `<button class="netz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
 }
 function paintChip() {
@@ -776,17 +834,26 @@ function softRender(changed) {
 }
 
 const dock = () => window.innerWidth >= 900;
+/* Seiten, die wie Überlagerungen wirken: danach bleibt die Kasse, wie sie war */
+const UEBERLAGERT = ['hinweise', 'abgleich', 'rundschreiben', 'feedback'];
 function render() {
   save();
-  const gedockt = !!(S.user && D && S.user.status === 'aktiv' && dock());
-  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '');
+  const lz = modern();
+  const gedockt = !lz && !!(S.user && D && S.user.status === 'aktiv' && dock());
+  const lzk = lz ? ' ui-modern' + lzFxKlassen() + (ui.page && LZ.indexOf(ui.page) > 0 ? ' lzvoll' : '') : '';
+  app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
+  document.body.classList.toggle('lzbody', lz);
+  if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
   if (!S.user) return renderStart();
-  if (S.user.status === 'wartet') return renderWartet();
   if (S.user.status === 'gesperrt') return renderInfo('Zugang gesperrt');
   if (!D) return renderErsteDaten();
-  if (GRUPPEN_L().length && !S.user.gruppe_id && !(rang() >= 4 && ['einstellungen', 'personen', 'struktur', 'marktedit'].includes(ui.page)))
+  if (
+    GRUPPEN_L().length &&
+    !S.user.gruppe_id &&
+    !(kann('admin') && ['einstellungen', 'personen', 'maerkte', 'staendeedit', 'marktedit'].includes(ui.page))
+  )
     return renderGruppeWaehlen();
   if (S.stand_id && !stand()) S.stand_id = null;
   if (ui.page && (!P[ui.page] || (P[ui.page].stand && !S.stand_id))) ui.page = null;
@@ -805,6 +872,16 @@ function render() {
     sb: keep('.sheet .body'),
     ov: render.ov
   };
+  // Kasse nach einem anderen Menü (nicht nach Nachrichten/Abgleich): ganz oben, ohne Kategorie/Suche; der Warenkorb bleibt
+  if (ui.page ? !UEBERLAGERT.includes(ui.page) : ui.service) ui.kasseNeu = true;
+  else if (!ui.page && ui.kasseNeu) {
+    ui.kasseNeu = false;
+    ui.kat = 'Alle';
+    ui.q = '';
+    ui.lzKlein = false;
+    render.gw = null;
+    pos.gw = pos.chips = null;
+  }
   // Kassenliste: Position merken, auch über Unterseiten hinweg (z. B. Produkt bearbeiten)
   if (pos.gw) render.gw = { pos: pos.gw, stand: S.stand_id, service: !!ui.service, kat: ui.kat };
   else if (render.gw && render.gw.stand === S.stand_id && render.gw.service === !!ui.service && render.gw.kat === ui.kat) pos.gw = render.gw.pos;
@@ -812,10 +889,8 @@ function render() {
   let main, bindMain;
   if (ui.page) {
     [main, bindMain] = seite(ui.page);
-  } else if (!S.stand_id) {
+  } else if (!S.stand_id && !ui.service) {
     [main, bindMain] = seite('staende');
-  } else if (needsCode(S.stand_id) && !S.nachtrag) {
-    [main, bindMain] = codeAnsicht();
   } else {
     [main, bindMain] = kasse();
   }
@@ -823,37 +898,45 @@ function render() {
   const st = stand(),
     m = marktVon(st);
   const abw = Math.abs(S.uhr || 0) > 300000 ? Math.round(Math.abs(S.uhr) / 60000) : 0;
-  app.innerHTML = `<header class="top">
+  const kopf = lz
+    ? lzKopf()
+    : `<header class="top">
       <button class="logo" data-home aria-label="Zur Kasse"><img src="icon-192.png" alt=""></button>
       <button class="where" data-ort aria-label="${esc(ortZiel()[1])}">
         <small>${esc(m ? m.name : S.user.name)}</small><span>${esc(st ? st.name : 'Stand wählen')}</span></button>
       ${chipHtml()}
       <button class="iconbtn bellbtn${hinweisZahl() ? ' neu' : ''}" data-go="hinweise" aria-label="${hinweisZahl() ? hinweisZahl() + ' neue Nachrichten' : 'Nachrichten'}">${I.bell}${hinweisZahl() ? `<span class="badge">${hinweisZahl()}</span>` : ''}${fremdeHinweise().length ? `<span class="badge grau">${fremdeHinweise().length}</span>` : ''}</button>
+      <button class="iconbtn profbtn${ui.page === 'profil' ? ' auf' : ''}" data-go="profil" aria-label="Persönlich">${esc(initials(S.user.name) || '?')}</button>
       ${gedockt ? '' : `<button class="iconbtn${ui.drawer ? ' auf' : ''}" data-burger aria-label="${ui.drawer ? 'Menü schließen' : 'Menü'}" aria-expanded="${ui.drawer}">${ui.drawer ? I.x : I.menu}</button>`}
-    </header>
+    </header>`;
+  app.innerHTML = `${kopf}
     ${uebungBand()}
     ${frLeiste()}
     ${abw ? `<div class="banner warn">Uhrzeit am Handy weicht ${abw} Min. ab</div>` : ''}
     ${main}
-    ${ui.drawer || gedockt ? drawerHtml(gedockt) : ''}`;
+    ${!lz && (ui.drawer || gedockt) ? drawerHtml(gedockt) : ''}`;
   if (!ui.drawer) ui.drawerShown = false;
   bindMain(app);
   bindUebungBand(app);
   bindFrLeiste(app);
-  app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
-  app.querySelector('[data-ort]').addEventListener('click', () => {
-    const z = ortZiel()[0];
-    verlassen(() => (z ? go(z) : home()));
-  });
-  const bu = app.querySelector('[data-burger]');
-  if (bu)
-    bu.addEventListener('click', () => {
-      ui.drawer = !ui.drawer;
-      if (ui.drawer && !ui.acc) ui.acc = accFuer(ui.page);
-      drawerUmschalten();
-    });
-  app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
-  if (ui.drawer || gedockt) bindDrawer(gedockt);
+  if (lz) lzBind(app);
+  else {
+    app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
+    app.querySelector('[data-ort]').addEventListener('click', () =>
+      verlassen(() => {
+        if (ui.page !== 'staende') ui.ortVon = ui.page;
+        go(ortZiel()[0]);
+      })
+    );
+    const bu = app.querySelector('[data-burger]');
+    if (bu)
+      bu.addEventListener('click', () => {
+        ui.drawer = !ui.drawer;
+        drawerUmschalten();
+      });
+    app.querySelectorAll('.top [data-go]').forEach(b => b.addEventListener('click', () => verlassen(() => go(b.dataset.go))));
+    if (ui.drawer || gedockt) bindDrawer(gedockt);
+  }
   renderSheet();
   rueckgeldFenster();
   if (ui.tour) tourZeichnen();
@@ -898,21 +981,20 @@ function drawerUmschalten() {
   bindDrawer(false);
 }
 
-/* Tipp auf Markt/Stand oben: führt je nach Rolle an die passende Stelle */
+/* Tipp auf Markt/Stand oben: Stand wählen */
 function ortZiel() {
-  if (!S.stand_id) return [null, 'Stand wählen'];
-  if (leitet()) return ['heute', 'Heute am Stand'];
-  if (rang() >= 3) return ['struktur', 'Märkte & Stände'];
-  return ['schichten', 'Meine Schichten'];
+  return ['staende', 'Stand wählen'];
 }
 
 /* Seite: Kopf mit Titel (und Zurück bei Unterseiten), Inhalt, feste Leiste unten */
 function seite(name) {
   const p = P[name];
   const titel = typeof p.titel === 'function' ? p.titel() : p.titel;
-  const eltern = p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern);
+  const eltern =
+    (p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern)) ||
+    (modern() && ui.page === name && LZ.indexOf(name) < 1 ? lzZurueck(name) : null);
   const leiste = p.leiste ? p.leiste() : '';
-  const html = `<section class="page${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
+  const html = `<section class="page${p.klasse ? ' ' + p.klasse : ''}${render.page !== name ? ' rein' : ''}" aria-label="${esc(titel)}">
       <div class="phead">${eltern ? `<button class="pback" data-back aria-label="Zurück">${I.back}</button>` : ''}<h1>${esc(titel)}</h1>${p.kopf ? p.kopf() : ''}</div>
       <div class="pbody" id="pb">${p.body()}</div>
       ${leiste ? `<div class="pbar">${leiste}</div>` : ''}
@@ -922,7 +1004,10 @@ function seite(name) {
     root => {
       const s = root.querySelector('.page');
       const b = s.querySelector('[data-back]');
-      if (b) b.addEventListener('click', () => verlassen(() => go(eltern, { zurueck: true })));
+      if (b)
+        b.addEventListener('click', () =>
+          verlassen(() => (eltern === 'kasse' ? home() : eltern === '~service' ? zurueckZuProdukten() : go(eltern, { zurueck: true })))
+        );
       s.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => verlassen(() => go(x.dataset.go))));
       aenderungMerken(s, name);
       if (p.bind) p.bind(s);
@@ -1049,6 +1134,7 @@ function go(name, data) {
   }
   if (!P[name]) return;
   if (P[name].stand && !S.stand_id) name = 'staende';
+  if (name !== 'staende') ui.ortVon = null;
   ui.overlay = null;
   const vorher = ui.page;
   ui.page = name;
@@ -1078,6 +1164,8 @@ function home() {
   ui.overlay = null;
   ui.confirm = null;
   ui.dirty = false;
+  ui.service = null;
+  ui.ortVon = null;
   if (ui.page) {
     ui.page = null;
     try {
@@ -1105,97 +1193,62 @@ function toast(msg) {
 function eintrag(name, ic, text, badge) {
   return `<button class="ditem${ui.page === name || (!ui.page && name === 'kasse') ? ' aktiv' : ''}" data-dgo="${name}"><span class="ic">${ic}</span><span>${esc(text)}</span>${badge ? `<span class="dbadge">${badge}</span>` : ''}</button>`;
 }
-/* Seitenleiste: Bereich der eigenen Rolle oben und offen, Tieferes darunter zum Aufklappen */
+/* Seitenleiste nach Inhalten: Kasse · Organisation (Stand, Markt, Verein) · Personen & Rechte · Produkte.
+   Was nur einen selbst betrifft, liegt im Profil (Name oben). Jeder Bereich erscheint nur mit den passenden Rechten. */
 function gruppen() {
-  const l = leitet(),
-    mitStand = !!S.stand_id,
-    r = rang();
-  const verkauf = [
-    mitStand && ['kasse', I.cart, 'Kasse'],
-    ['bons', I.receipt, 'Meine Bons'],
-    ['schichten', I.clock, 'Meine Schichten'],
-    meineAufgaben().length && ['aufgaben', I.list, 'Meine Aufgaben', meineAufgaben().length],
-    meineProdukte().length && ['meineprodukte', I.tag, 'Meine Produkte']
+  const r = R(),
+    sid = S.stand_id,
+    l = leitet(sid),
+    rr = (D && D.rechte) || {};
+  const stand =
+    sid && (l || darfStand(sid))
+      ? [
+          l && kann('bons') && ['standbons', I.receipt, 'Bons verwalten'],
+          ['checkliste', I.list, 'Aufgabenliste'],
+          ['standedit', I.edit, 'Stand einrichten']
+        ].filter(Boolean)
+      : [];
+  const markt = [
+    planMaerkte().length && ['plan', I.users, 'Personalplan'],
+    (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['staendeedit', I.pin, 'Stände bearbeiten'],
+    kann('auswertung') && ['auswertung', I.chart, 'Auswertung']
   ].filter(Boolean);
-  const eigene = STAENDE().filter(x => leitet(x.stand_id) && x.stand_id !== S.stand_id);
-  // Nicht für den gewählten Stand eingeteilt: Hinweis und die eigenen Stände zum Wechseln
-  const stl = l
-    ? [
-        ['heute', I.clock, 'Heute am Stand'],
-        ['plan', I.users, 'Personal'],
-        ['standbons', I.receipt, 'Bons verwalten'],
-        ['checkliste', I.list, 'Checkliste'],
-        ['standedit', I.edit, 'Stand einrichten']
-      ]
-    : [['~nicht', '', S.stand_id ? 'Nicht eingeteilt für ' + standName() : 'Keinem Stand zugeordnet']].concat(
-        eigene.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name])
-      );
-  const mkt = [
-    ['struktur', I.pin, 'Märkte & Stände'],
-    ['auswertung', I.chart, 'Auswertung'],
-    ['personen', I.users, 'Personen & Rollen'],
-    ['kategorien', I.list, 'Kategorien'],
-    r >= 4 && ['rueckmeldungen', I.chat, 'Rückmeldungen'],
-    r >= 4 && ['einstellungen', I.gear, 'Einstellungen']
+  const verein = [
+    darfMaerkte() && ['maerkte', I.cal, 'Märkte verwalten'],
+    r.admin && ['rueckmeldungen', I.chat, 'Rückmeldungen verwalten'],
+    r.admin && ['einstellungen', I.gear, 'Einstellungen']
   ].filter(Boolean);
-  if (r <= 1) return [{ titel: 'Verkauf & Schichten', items: verkauf }];
-  if (r === 2)
-    return [
-      { titel: 'Standleitung' + (l ? ' · ' + standName() : ''), items: stl },
-      { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
-    ];
   return [
-    { titel: r >= 4 ? 'Admin & Marktleitung' : 'Marktleitung', items: mkt },
-    { acc: 'standleitung', titel: 'Standleitung', ic: I.user, items: stl },
-    { acc: 'verkauf', titel: 'Verkauf & Schichten', ic: I.cart, items: verkauf }
-  ];
+    { items: [['kasse', I.cart, 'Kasse']] },
+    {
+      titel: 'Organisation',
+      teile: [
+        { titel: 'Stand', items: stand },
+        { titel: 'Markt', items: markt },
+        { titel: 'Verein', items: verein }
+      ].filter(t => t.items.length)
+    },
+    { items: [(kann('vergeben') || kann('einladen') || r.admin) && ['personen', I.users, 'Personen & Rechte']].filter(Boolean) },
+    { items: [r.produkte && ['~produkte', I.tag, 'Produkte bearbeiten']].filter(Boolean) }
+  ].filter(g => (g.teile ? g.teile.length : g.items.length));
 }
 function eintragX(i) {
-  if (i[0] === '~nicht') return `<div class="dnicht">${esc(i[2])}</div>`;
-  if (i[0].startsWith('~stand:'))
-    return `<button class="ditem" data-stand="${esc(i[0].slice(7))}"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
+  if (i[0] === '~produkte')
+    return `<button class="ditem${ui.service === 'alle' && !ui.page ? ' aktiv' : ''}" data-produkte="alle"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
   return eintrag(...i);
 }
-function accFuer(page) {
-  if (!page) return null;
-  const g = gruppen().find(x => x.acc && x.items.some(i => i[0] === page));
-  return g ? g.acc : null;
-}
-function standListeHtml() {
-  const mehrere = GRUPPEN_L().length > 1 && rang() >= 4;
-  const standListe = MAERKTE()
-    .map(m => ({ m, st: STAENDE().filter(s => s.markt_id === m.markt_id) }))
-    .filter(x => x.st.length);
-  return standListe
-    .map(
-      x =>
-        `<div class="dmarkt">${esc((mehrere && gruppeName(x.m.gruppe_id) ? gruppeName(x.m.gruppe_id) + ' · ' : '') + x.m.name)}</div>${x.st.map(s => `<button class="ditem${s.stand_id === S.stand_id ? ' aktiv' : ''}" data-stand="${esc(s.stand_id)}"><span class="ic">${leitet(s.stand_id) ? I.user : !needsCode(s.stand_id) ? I.check : ''}</span><span>${esc(s.name)}</span><small class="dzeit">${esc(naechsteZeit(s))}</small></button>`).join('')}`
-    )
-    .join('');
-}
+const rolleText = () => role() + (S.user && S.user.angepasst ? ' · angepasst' : '');
 function drawerInhalt() {
-  const st = stand();
-  return `<div class="dhead"><b>${esc(S.user.name)}</b><small>${esc(role())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</small></div>
+  return `<button class="dhead" data-dgo="profil"><b>${esc(S.user.name)}</b><small>${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</small></button>
     <div class="dbody">
-      <div class="dacc${ui.acc === 'stand' ? ' offen' : ''}">
-        <button class="dacchead stand" data-acc="stand"><span class="ic">${I.pin}</span><span><small>Stand</small>${esc(st ? st.name : 'wählen')}</span>${I.down}</button>
-        ${ui.acc === 'stand' ? `<div class="daccbody">${standListeHtml()}</div>` : ''}
-      </div>
       ${gruppen()
         .map(g =>
-          g.acc
-            ? g.items.length
-              ? `<div class="dacc${ui.acc === g.acc ? ' offen' : ''}"><button class="dacchead" data-acc="${g.acc}"><span class="ic">${g.ic}</span><span>${esc(g.titel)}</span>${I.down}</button>
-            ${ui.acc === g.acc ? `<div class="daccbody">${g.items.map(eintragX).join('')}</div>` : ''}</div>`
-              : ''
-            : g.items.length
-              ? `<h4>${esc(g.titel)}</h4><div class="dsec">${g.items.map(eintragX).join('')}</div>`
-              : ''
+          g.teile
+            ? `<h4>${esc(g.titel)}</h4>${g.teile.map(t => `<div class="dsub">${esc(t.titel)}</div><div class="dsec">${t.items.map(eintragX).join('')}</div>`).join('')}`
+            : `<div class="dsec">${g.items.map(eintragX).join('')}</div>`
         )
         .join('')}
     <div class="dfoot">
-      ${eintrag('feedback', I.chat, 'Rückmeldung')}${eintrag('anzeige', I.eye, 'Anzeige')}
-      <button class="ditem" data-logout><span class="ic">${I.out}</span><span>Abmelden</span></button>
       ${DEMO ? demoHtml() : ''}
       <p class="hint">Version ${APP_VERSION}</p>
     </div></div>`;
@@ -1205,16 +1258,6 @@ function drawerHtml(gedockt) {
   const anim = !ui.drawerShown;
   ui.drawerShown = true;
   return `<div class="dscrim${anim ? ' anim' : ''}" data-dscrim><nav class="drawer" data-dnav aria-label="Menü">${drawerInhalt()}</nav></div>`;
-}
-function drawerNeu() {
-  const nav = app.querySelector('[data-dnav]');
-  if (!nav) return;
-  const scr = app.querySelector('[data-dscrim]');
-  if (scr) scr.classList.remove('anim');
-  const sc = nav.querySelector('.dbody').scrollTop;
-  nav.innerHTML = drawerInhalt();
-  nav.querySelector('.dbody').scrollTop = sc;
-  bindDrawer(nav.classList.contains('docked'));
 }
 function bindDrawer(gedockt) {
   const nav = app.querySelector('[data-dnav]');
@@ -1228,26 +1271,16 @@ function bindDrawer(gedockt) {
       }
     });
   }
-  nav.querySelectorAll('[data-acc]').forEach(b =>
-    b.addEventListener('click', () => {
-      ui.acc = ui.acc === b.dataset.acc ? null : b.dataset.acc;
-      drawerNeu();
-    })
-  );
   nav
     .querySelectorAll('[data-dgo]')
     .forEach(b => b.addEventListener('click', () => verlassen(() => (b.dataset.dgo === 'kasse' ? home() : go(b.dataset.dgo)))));
-  nav.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => verlassen(() => standWaehlen(b.dataset.stand))));
-  nav.querySelector('[data-logout]').addEventListener('click', () =>
-    verlassen(() => {
-      if (S.queue.length && !confirmLogout()) return;
-      logout();
-    })
-  );
+  nav.querySelectorAll('[data-produkte]').forEach(b => b.addEventListener('click', () => verlassen(() => produkteOeffnen(b.dataset.produkte))));
   if (DEMO) bindDemo(nav);
 }
 function confirmLogout() {
-  return window.confirm(S.queue.length + ' Einträge sind noch nicht übertragen. Sie werden weiter übertragen. Abmelden?');
+  return window.confirm(
+    (S.queue.length ? S.queue.length + (S.queue.length === 1 ? ' Eintrag ist' : ' Einträge sind') + ' noch nicht übertragen. ' : '') + 'Abmelden?'
+  );
 }
 function standWaehlen(id) {
   if (S.stand_id !== id) {
@@ -1258,14 +1291,28 @@ function standWaehlen(id) {
   }
   S.stand_id = id;
   ui.drawer = false;
-  ui.acc = null;
-  ui.page = null;
+  ui.service = null;
   ui.overlay = null;
-  render();
+  // über Stand oben gewechselt: zurück in den Menüpunkt, falls er am neuen Stand erlaubt ist
+  const ziel = ui.ortVon;
+  ui.ortVon = null;
+  const st = stand();
+  if (st) lzMarktSetzen(st.markt_id);
+  ui.page = null;
+  if (ziel && zurueckErlaubt(ziel)) go(ziel);
+  else render();
   loadImages();
 }
+const STANDSEITEN = ['standbons', 'checkliste', 'standedit', 'plan', 'staendeedit', 'auswertung', 'maerkte'];
+function zurueckErlaubt(name) {
+  if (!P[name]) return false;
+  if (!STANDSEITEN.includes(name)) return true;
+  return gruppen().some(g => (g.teile ? g.teile.flatMap(t => t.items) : g.items).some(i => i[0] === name));
+}
 function demoHtml() {
-  const rollen = Object.keys(ROLLEN).filter(r => !UEBUNG || ROLLEN[r] <= uebungDaten().rang);
+  // Übung: Rollen bis zur eigenen; Vorschau: alle
+  const bis = UEBUNG && !VORSCHAU ? ROLLEN.indexOf(uebungDaten().rolle) : ROLLEN.length - 1;
+  const rollen = ROLLEN.filter((r, i) => i <= bis);
   if (UEBUNG)
     return rollen.length > 1
       ? `<div class="demo"><div class="row">Rolle<div class="seg">${rollen.map(r => `<button data-role="${r}" aria-pressed="${role() === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div></div></div>`
@@ -1277,7 +1324,6 @@ function demoHtml() {
 function bindDemo(root) {
   root.querySelectorAll('[data-role]').forEach(b =>
     b.addEventListener('click', async () => {
-      if (UEBUNG && ROLLEN[b.dataset.role] > uebungDaten().rang) return;
       window.DEMO_SERVER.setRolle(S.user.benutzer_id, b.dataset.role);
       await sync();
       render();
@@ -1302,44 +1348,46 @@ function bindDemo(root) {
 }
 
 /* ---------- Übungsmodus: echte Produkte, Übungsmarkt, alles nur auf diesem Gerät ---------- */
+const UEB_KEYS = [PRE + 'ueb', PRE + 'ueb-stamm', PRE + 'ueb-sheet'];
 function uebungDaten() {
   try {
-    return JSON.parse(sessionStorage.getItem('wmk-uebung')) || {};
+    return JSON.parse(VORSCHAU ? localStorage.getItem(PRE + 'uebung') : sessionStorage.getItem('wmk-uebung')) || {};
   } catch (e) {
     return {};
   }
 }
+function uebungLeeren() {
+  UEB_KEYS.forEach(k => {
+    try {
+      localStorage.removeItem(k);
+    } catch (e) {}
+  });
+}
 function uebungStarten() {
   if (!D || !S.user) return;
-  const daten = { name: S.user.name, rang: rang(), produkte: PRODS(), kategorien: KATS(), aufgaben: D.aufgaben || [] };
+  const daten = { name: S.user.name, rolle: role(), produkte: PRODS(), kategorien: KATS() };
   try {
     sessionStorage.setItem('wmk-uebung', JSON.stringify(daten));
   } catch (e) {
     return toast('Übung nicht möglich');
   }
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
-    try {
-      localStorage.removeItem(k);
-    } catch (e) {}
-  });
+  uebungLeeren();
   location.href = location.pathname + '?uebung=1';
 }
 function uebungBeenden(neu) {
-  ['wmk-ueb', 'wmk-ueb-stamm', 'wmk-ueb-sheet'].forEach(k => {
-    try {
-      localStorage.removeItem(k);
-    } catch (e) {}
-  });
+  uebungLeeren();
   if (neu) return location.reload();
   try {
-    sessionStorage.removeItem('wmk-uebung');
+    if (VORSCHAU) localStorage.removeItem(PRE + 'uebung');
+    else sessionStorage.removeItem('wmk-uebung');
   } catch (e) {}
   location.href = location.pathname;
 }
 function uebungBand() {
-  return UEBUNG
-    ? `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`
-    : '';
+  if (!UEBUNG) return '';
+  return VORSCHAU
+    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
   const n = root.querySelector('[data-ueneu]');
@@ -1347,31 +1395,75 @@ function bindUebungBand(root) {
   const e = root.querySelector('[data-uende]');
   if (e) e.addEventListener('click', () => uebungBeenden(false));
 }
+/* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
+function renderVorschauStart() {
+  app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
+    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
+    ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
+  app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
+}
+function vorschauStarten(rolle) {
+  const live = lsGet('wmk-stamm-v2'),
+    wer = (lsGet('wmk-v2') || {}).user;
+  const q = live && Array.isArray(live.produkte) && live.produkte.length ? live : null;
+  lsSet(PRE + 'uebung', {
+    name: (wer && wer.name) || 'Ich',
+    rolle,
+    produkte: q ? q.produkte : [],
+    kategorien: q ? q.kategorien : []
+  });
+  uebungLeeren();
+  location.reload();
+}
 
 /* ---------- Rundgang: Schritt für Schritt durch die Oberfläche ---------- */
 function tourSchritte() {
-  const r = rang(),
-    l = leitet();
-  const s = [
-    ['.where', l ? 'Dein Stand. Antippen: „Heute am Stand“ mit allem, was gerade wichtig ist.' : 'Dein Stand. Antippen: deine Schichten.'],
+  const r = R();
+  if (modern())
+    return [
+      ['.lztitel', 'Dein Stand. Im Bild wischen: Ebene wechseln.'],
+      ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
+      ['.cell .info', 'Infos zum Produkt. Hier auch „Ausverkauft“ melden.'],
+      ['#q', 'Suchen, auch bei Tippfehlern.'],
+      ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
+      ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
+      ['#chip', 'Verbindung. Ohne Netz geht alles weiter.'],
+      ['.lzglocke', 'Glocke: Nachrichten und Bestätigungen.'],
+      [
+        '.lzpunkte',
+        'Ebenen: ' +
+          lzEbenen()
+            .map(i => LZ_NAME[i])
+            .join(', ') +
+          '.'
+      ],
+      ['.lzmehr', 'Weitere Stände bzw. Märkte.']
+    ];
+  return [
+    ['.where', 'Dein Stand. Antippen: Stand wechseln.'],
     ['.grid .tile', 'Antippen = in den Warenkorb. Lange drücken = eins weniger.'],
     ['.cell .info', 'Infos zum Produkt. Hier auch „Ausverkauft“ melden.'],
-    ['#q', 'Suchen. ≈ findet auch bei Tippfehlern.'],
+    ['#q', 'Suchen, auch bei Tippfehlern.'],
     ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
-    ['.bellbtn', r >= 2 ? 'Glocke: Freigaben, Anfragen und Nachrichten.' : 'Glocke: Nachrichten an dich.'],
+    ['.bellbtn', 'Glocke: Nachrichten, Bestätigungen und Rückmeldungen.'],
+    ['.profbtn', 'Dein Bereich: Schichten, Stand wählen, Anzeige, Abmelden.'],
     [
       '[data-burger], .drawer.docked',
-      'Menü: Schichten, Bons, Rückmeldung, Anzeige' +
-        (r >= 2 ? ', Personal und Bons verwalten' : '') +
-        (r >= 3 ? ', Märkte & Stände' : '') +
-        (r >= 4 ? ', Einstellungen' : '') +
+      'Menü: ' +
+        [
+          'Kasse',
+          (r.plan || r.bons || r.stand || r.markt) && 'Stand und Markt',
+          (r.admin || darfMaerkte()) && 'Verein',
+          (r.vergeben || r.einladen) && 'Personen & Rechte',
+          r.produkte && 'Produkte bearbeiten'
+        ]
+          .filter(Boolean)
+          .join(', ') +
         '.'
     ]
   ];
-  if (r >= 3) s.splice(4, 0, ['[data-service]', 'Service: Produkte bearbeiten und neue anlegen. Kassieren ist dabei aus.']);
-  return s;
 }
 function tourStarten() {
   ui.drawer = false;
@@ -1496,7 +1588,7 @@ async function login(name, pin) {
 function angemeldet(b) {
   ui.loginMsg = null;
   S = Object.assign(defaultState(), keepDevice());
-  S.user = { benutzer_id: b.benutzer_id, name: b.name, rolle: b.rolle, status: b.status };
+  S.user = { benutzer_id: b.benutzer_id, name: b.name, rolle: b.rolle, rechte: b.rechte || {}, angepasst: !!b.angepasst, status: b.status };
   D = null;
   lsSet(KEY_DATA, null);
   Object.assign(ui, { page: null, drawer: false, acc: null, overlay: null });
@@ -1563,17 +1655,9 @@ async function renderRegistrierung(token, err) {
     angemeldet(res.benutzer);
   });
 }
-function renderWartet() {
-  app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">${esc(S.user.name)} · wartet auf Freigabe</p>
-    <button class="btn wide${net.syncing ? ' busy' : ''}" id="wp" ${net.syncing ? 'disabled' : ''}>Erneut prüfen</button>
-    <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
-  document.getElementById('wp').addEventListener('click', () => sync());
-  document.getElementById('lo').addEventListener('click', logout);
-}
 function renderInfo(text) {
   app.innerHTML = `<div class="screen"><div class="start"><h1>${esc(text)}</h1><button class="btn ghost wide" id="lo">Abmelden</button></div></div>`;
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 function renderErsteDaten() {
   app.innerHTML = `<div class="screen"><div class="start">${loginKopf()}
@@ -1581,7 +1665,7 @@ function renderErsteDaten() {
     <div class="whoami"><span>${esc(S.user.name)}</span><button class="mini-btn" id="lo">Abmelden</button></div></div></div>`;
   const rt = document.getElementById('rt');
   if (rt) rt.addEventListener('click', () => sync());
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* Erste Anmeldung nach Einführung der Stämme: einmal selbst zuordnen */
@@ -1605,7 +1689,7 @@ function renderGruppeWaehlen() {
       })
     )
   );
-  document.getElementById('lo').addEventListener('click', logout);
+  document.getElementById('lo').addEventListener('click', () => confirmLogout() && logout());
 }
 
 /* ---------- Auf den Startbildschirm (sonst löscht Safari nach 7 Tagen die Daten) ---------- */
@@ -1648,7 +1732,7 @@ OV.install = {
 /* ---------- Stand wählen (Startseite ohne Stand) ---------- */
 function naechsteZeit(st) {
   const t = today();
-  const z = (st.standzeiten || []).find(x => x.datum >= t);
+  const z = marktZeiten(st.markt_id).find(x => x.datum >= t);
   return z ? (z.datum === t ? 'heute ' : fmtDate(z.datum) + ' ') + z.von + '–' + z.bis : '';
 }
 P.staende = {
@@ -1665,7 +1749,7 @@ P.staende = {
             .map(
               s => `<button class="mbtn" data-stand="${esc(s.stand_id)}" aria-current="${s.stand_id === S.stand_id}">
         <b>${esc(s.name)}</b><span class="muted">${esc(naechsteZeit(s))}</span>
-        ${leitet(s.stand_id) ? '<span class="pill s" style="align-self:flex-start">Leitung</span>' : !needsCode(s.stand_id) ? '<span class="pill ok" style="align-self:flex-start">freigeschaltet</span>' : ''}
+        ${leitet(s.stand_id) ? '<span class="pill s" style="align-self:flex-start">Leitung</span>' : eingeteilt(s.stand_id) ? '<span class="pill ok" style="align-self:flex-start">heute eingeteilt</span>' : ''}
       </button>`
             )
             .join('')}</div>`
@@ -1675,76 +1759,34 @@ P.staende = {
   bind: root => root.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => standWaehlen(b.dataset.stand)))
 };
 
-/* ---------- Code ---------- */
-function codeAnsicht() {
-  const err = ui.msg;
-  ui.msg = null;
-  const meine = (D.schichten || []).filter(
-    s => s.benutzer_id === S.user.benutzer_id && s.stand_id === S.stand_id && s.datum >= today() && s.status === 'geplant'
-  );
-  const html = `<section class="page"><div class="pbody"><form class="start" id="codeform" novalidate>
-    <h1>${esc(standName(S.stand_id))}</h1>
-    <div class="field"><label for="c-in">Code der Standleitung</label>
-      <input id="c-in" class="codein num" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"></div>
-    ${err || ui.codeErr ? `<p class="err">${esc(err || ui.codeErr)}</p>` : ''}
-    <button class="btn wide" type="submit">Freischalten</button>
-    ${
-      meine.length
-        ? `<p class="muted center">Deine Schicht: ${meine
-            .slice(0, 2)
-            .map(s => (s.datum === today() ? 'heute' : fmtDate(s.datum)) + ' ' + s.von + '–' + s.bis)
-            .join(', ')}</p>`
-        : ''
-    }
-    ${gesperrt(S.stand_id) ? '' : '<button class="btn ghost wide" type="button" data-aushelfen>Aushelfen</button>'}
-    <button class="btn ghost wide" type="button" data-go="anfrage">Zugang anfragen</button>
-    <button class="btn ghost wide" type="button" data-go="schichten">Meine Schichten</button>
-  </form></div></section>`;
-  return [
-    html,
-    root => {
-      const inp = root.querySelector('#c-in');
-      if (!ui.drawer && !ui.overlay) inp.focus();
-      root.querySelector('#codeform').addEventListener('submit', e => {
-        e.preventDefault();
-        tue(e.submitter || root.querySelector('#codeform [type=submit]'), () => redeem(inp.value.replace(/\D/g, '')));
-      });
-      root.querySelector('[data-go="schichten"]').addEventListener('click', () => go('schichten'));
-      root.querySelector('[data-go="anfrage"]').addEventListener('click', () => go('schichten', { anfrage: true }));
-      const ah = root.querySelector('[data-aushelfen]');
-      if (ah)
-        ah.addEventListener('click', () => {
-          S.aushilfe = { [S.stand_id]: today() };
-          save();
-          render();
-        });
-    }
-  ];
-}
-async function redeem(code) {
-  ui.codeErr = null;
-  if (code.length !== 6) {
-    ui.codeErr = '6 Ziffern.';
-    return render();
-  }
-  let r;
-  try {
-    r = await api({ aktion: 'code_einloesen', code, stand_id: S.stand_id }, true);
-  } catch (e) {
-    r = { ok: false, fehler: 'Kein Netz.' };
-  }
-  if (!r.ok) {
-    ui.codeErr = r.fehler;
-    return render();
-  }
-  S.zugang[S.stand_id] = r.datum || today();
-  render();
-  toast('Freigeschaltet');
-  sync();
-}
-
 /* ---------- Kasse ---------- */
-const darfService = () => rang() >= 3;
+/* Produkte (alle) und Meine Produkte: gleiche Kacheln wie die Kasse, Antippen bearbeitet */
+/* Aus „Produkt bearbeiten“ zurück in die Produktübersicht: Kategorie, Suche und Position bleiben */
+function zurueckZuProdukten() {
+  ui.page = null;
+  ui.overlay = null;
+  ui.dirty = false;
+  try {
+    history.pushState({ page: null }, '');
+  } catch (e) {}
+  render();
+}
+function produkteOeffnen(art) {
+  ui.service = art;
+  ui.page = null;
+  ui.overlay = null;
+  ui.drawer = false;
+  ui.kat = 'Alle';
+  ui.q = '';
+  try {
+    history.pushState({ page: null }, '');
+  } catch (e) {}
+  produkteLaden().then(() => {
+    if (ui.service && !ui.page) render();
+    loadImages();
+  });
+  render();
+}
 function zelleHtml(p, st) {
   if (ui.service) {
     const src = p._bildUrl || (p.bild ? imgUrl('bilder', p.bild) : '');
@@ -1768,6 +1810,11 @@ function bindZelle(c) {
     pid = t.dataset.p;
   if (ui.service) {
     t.addEventListener('click', () => openProdukt(pid, null));
+    return;
+  }
+  if (!darfKassieren() && !S.nachtrag) {
+    t.addEventListener('click', () => go('info', pid));
+    c.querySelector('[data-info]').addEventListener('click', () => go('info', pid));
     return;
   }
   let timer = null,
@@ -1815,7 +1862,7 @@ function letzterBon() {
   return b;
 }
 function fussHtml() {
-  if (ui.service) return '';
+  if (ui.service || (!darfKassieren() && !S.nachtrag)) return '';
   const total = cartTotal(),
     count = cartCount(),
     payout = total < 0,
@@ -1964,8 +2011,9 @@ function trifft(p, q) {
 }
 function serviceProdukte() {
   const alle = (L.produkte && L.produkte.produkte) || PRODS().map(p => Object.assign({ aktiv: true }, p));
+  const ich = S.user && S.user.benutzer_id;
   return alle
-    .filter(p => !p.vorschlag)
+    .filter(p => !p.vorschlag && (ui.service !== 'meine' || p.verantwortlich_id === ich))
     .slice()
     .sort(
       (a, b) =>
@@ -1998,25 +2046,28 @@ function kasse() {
     grid += zelleHtml(p, st);
   }
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
-  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !inStandzeit(st);
-  const modus = !S.nachtrag && !ui.service && kassenModus();
+  const ansehen = !ui.service && !S.nachtrag && !darfKassieren();
+  const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inMarktzeit(st);
+  // Suche erst bei vielen Produkten
+  const mitSuche = !!q || sortiment.length >= 20;
   const html = `
+  ${ui.service ? `<div class="banner svc"><span>${ui.service === 'meine' ? 'Meine Produkte' : 'Produkte'}</span><button data-endsvc>Schließen</button></div>` : ''}
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
-  ${modus ? `<div class="banner warn">${modus === 'aushilfe' ? 'Aushilfe' : 'Nach Schicht'} · Bons zur Bestätigung</div>` : ausserhalb ? '<div class="banner">Außerhalb der Standzeit</div>' : ''}
+  ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Marktzeit</div>' : ''}
   <div class="filters">
-    <div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}
-      ${darfService() ? `<button class="servicebtn" data-service aria-pressed="${!!ui.service}">${I.gear}<span>Service</span></button>` : ''}</div>
+    ${mitSuche ? `<div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}</div>` : ''}
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
   </div>
-  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
+  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service === 'alle' && R().produkte === 'verwalten' ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
   <div class="kfuss" id="kf">${fussHtml()}</div>`;
   return [
     html,
     root => {
-      bindSuchfeld(root, 'q', v => {
-        ui.q = v;
-      });
+      if (mitSuche)
+        bindSuchfeld(root, 'q', v => {
+          ui.q = v;
+        });
       root.querySelectorAll('[data-k]').forEach(b =>
         b.addEventListener('click', () => {
           ui.kat = b.dataset.k;
@@ -2027,18 +2078,8 @@ function kasse() {
       );
       root.querySelectorAll('.cell[data-cell]').forEach(bindZelle);
       bindFuss(root);
-      const sv = root.querySelector('[data-service]');
-      if (sv)
-        sv.addEventListener('click', () => {
-          ui.service = !ui.service;
-          ui.kat = 'Alle';
-          if (ui.service)
-            produkteLaden().then(() => {
-              if (ui.service && !ui.page) render();
-              loadImages();
-            });
-          render();
-        });
+      const sv = root.querySelector('[data-endsvc]');
+      if (sv) sv.addEventListener('click', () => (modern() ? lzServiceZu() : home()));
       const np = root.querySelector('[data-neuprod]');
       if (np) np.addEventListener('click', () => openProdukt(null, null));
       const nt = root.querySelector('[data-endnt]');
@@ -2274,7 +2315,6 @@ function saveBon() {
     status: 'ok',
     art: nt ? 'nachtrag' : 'kasse',
     korrektur_von: ko ? ko.bon_id : '',
-    modus: nt ? '' : kassenModus(ko ? ko.stand_id : S.stand_id) || '',
     positionen: lines.map((l, i) => ({
       pos_nr: i + 1,
       produkt_id: l.p.produkt_id,
@@ -2325,7 +2365,7 @@ function korrekturStarten(b, zurueck) {
   S.korrektur = { bon_id: b.bon_id, zeit: b.zeit, stand_id: b.stand_id || S.stand_id, summe: b.summe, zurueck: zurueck || null };
   S.nachtrag = null;
   ui.rueckgeld = null;
-  ui.service = false;
+  ui.service = null;
   ui.overlay = null;
   if (S.stand_id !== S.korrektur.stand_id) S.stand_id = S.korrektur.stand_id;
   home();
@@ -2347,24 +2387,6 @@ OV.korrigieren = {
     })
 };
 
-/* Hinweis, wenn die Aufgabe Standleitung nicht zur Rolle passt */
-OV.rolle = {
-  zurueck: () => null,
-  titel: () => 'Rolle passt nicht',
-  body: () =>
-    `<p style="margin:0">${ui.rollePerson ? `<b>${esc(ui.rollePerson.name)}</b> hat die Rolle ${esc(ui.rollePerson.rolle)}.` : 'Ein Platzhalter hat noch keine Rolle.'} Die Aufgabe Standleitung braucht mindestens die Rolle Standleitung.</p>`,
-  footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 3 && ui.rollePerson ? '<button class="btn" style="flex:1" data-x="rollen">Zur Rollenverteilung</button>' : ''}`,
-  bind: root => {
-    const b = root.querySelector('[data-x="rollen"]');
-    if (b)
-      b.addEventListener('click', () => {
-        ui.overlay = null;
-        go('personen', { offen: ui.rollePerson.benutzer_id });
-      });
-  }
-};
-
 /* ---------- Info und Bild ---------- */
 OV.info = {
   open: pid => {
@@ -2378,17 +2400,19 @@ OV.info = {
     if (p.bild) pics.push({ src: imgUrl('bilder', p.bild), name: p.name });
     (p.info || []).filter(i => i.typ === 'bild').forEach(i => pics.push({ src: imgUrl('info', i.name), name: i.name }));
     const av = availOf(S.stand_id, p.produkt_id);
-    const verf = leitet()
-      ? `<div class="seg avail">${[
-          ['verfuegbar', 'Verfügbar'],
-          ['ausverkauft', 'Ausverkauft'],
-          ['nicht_da', 'Ausblenden']
-        ]
-          .map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`)
-          .join('')}</div>`
-      : av === 'verfuegbar'
-        ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>'
-        : '<div class="info-msg">Ausverkauft gemeldet</div>';
+    const verf = !darfKassieren()
+      ? ''
+      : leitet()
+        ? `<div class="seg avail">${[
+            ['verfuegbar', 'Verfügbar'],
+            ['ausverkauft', 'Ausverkauft'],
+            ['nicht_da', 'Ausblenden']
+          ]
+            .map(([k, t]) => `<button data-v="${k}" aria-pressed="${av === k}">${t}</button>`)
+            .join('')}</div>`
+        : av === 'verfuegbar'
+          ? '<button class="btn ghost wide" data-v="ausverkauft">Ausverkauft melden</button>'
+          : '<div class="info-msg">Ausverkauft gemeldet</div>';
     return `<div class="infohead"><b class="num">${eur(preis(p))}</b><span class="muted">${esc(p.kategorie)}</span></div>
       ${verf}
       ${p.verantwortlich ? `<p class="muted" style="margin:0">Verantwortlich: ${esc(p.verantwortlich)}</p>` : ''}
@@ -2404,7 +2428,7 @@ OV.info = {
         .join('')}`;
   },
   footer: () =>
-    `<button class="btn ghost" data-close>Schließen</button>${rang() >= 2 || (prod(ui.info) || {}).verantwortlich_id === S.user.benutzer_id ? '<button class="btn blue" data-x="edit">Bearbeiten</button>' : ''}<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>`,
+    `<button class="btn ghost" data-close${darfKassieren() ? '' : ' style="flex:1"'}>Schließen</button>${darfKassieren() ? `<button class="btn" style="flex:1" data-x="add" ${availOf(S.stand_id, ui.info) !== 'verfuegbar' ? 'disabled' : ''}>+ 1</button>` : ''}`,
   bind: root => {
     root.querySelectorAll('[data-v]').forEach(b =>
       b.addEventListener('click', () => {
@@ -2425,12 +2449,6 @@ OV.info = {
       add.addEventListener('click', () => {
         ui.overlay = null;
         change(ui.info, +1);
-      });
-    const ed = root.querySelector('[data-x="edit"]');
-    if (ed)
-      ed.addEventListener('click', () => {
-        ui.overlay = null;
-        openProdukt(ui.info, null);
       });
   }
 };
@@ -2470,13 +2488,14 @@ async function keepAwake() {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  if (VORSCHAU) Object.assign(IMG, await idbOeffnen('wmk-dateien').all()); // Bilder der App auf diesem Gerät mitbenutzen
   if (!DEMO || UEBUNG) Object.assign(IMG, await IDB.all());
   if (S.user && !S.user.status) S.user = null;
   if (D && !Array.isArray(D.hinweise)) D.hinweise = [];
   try {
     history.replaceState({ page: null }, '');
   } catch (e) {}
-  if (UEBUNG && !S.user) {
+  if (UEBUNG && !S.user && uebungDaten().name) {
     try {
       const r = await api({ aktion: 'anmelden', name: uebungDaten().name, pin: '0000' }, true);
       if (r.ok) return angemeldet(r.benutzer);
@@ -2487,7 +2506,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Abgleich: Leitungen öfter (Hinweise), wer nur kassiert seltener; Bons gehen trotzdem sofort raus
   const every = () => {
     const b = Math.max(20, E().abgleich_sekunden || 60);
-    return (rang() >= 2 && D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000;
+    return (D && D.rechte && D.rechte.staende.length ? b : b * 2) * 1000;
   };
   (function loop() {
     setTimeout(() => {

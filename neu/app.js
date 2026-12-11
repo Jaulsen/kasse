@@ -184,6 +184,8 @@ const defaultState = () => ({
 });
 let S = Object.assign(defaultState(), lsGet(KEY_STATE) || {});
 let D = lsGet(KEY_DATA);
+// Datenbestand aus 2.x (anderes Format) nicht weiterverwenden, beim ersten Abgleich neu laden
+if (D && !/^3\./.test(String(D.version || ''))) D = null;
 let ui = {
   page: null,
   drawer: false,
@@ -664,6 +666,7 @@ function applyStamm(st) {
     };
   }
   Object.assign(D, {
+    version: st.version,
     v: st.v || '',
     rechte: st.rechte,
     hinweise: st.hinweise || [],

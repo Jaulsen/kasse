@@ -1,4 +1,4 @@
-/* Weihnachtsmarkt-Kasse · App 2.8 · Stand einrichten, Marktleitung, Admin */
+/* Weihnachtsmarkt-Kasse · App 3.0 · Organisation, Personen & Rechte, Produkte, Verein */
 'use strict';
 
 /* ---------- Verantwortliche (Stand und Markt) ---------- */
@@ -6,9 +6,9 @@ function verantwHtml(art, ref) {
   const ids = verantwortliche(art, ref),
     ich = S.user.benutzer_id,
     binIch = ids.includes(ich);
-  const hoeher = art === 'stand' ? rang() >= 3 : rang() >= 4;
-  const minRang = art === 'markt' ? 3 : 2;
-  const kandidaten = (D.personen || []).filter(p => ROLLEN[p.rolle] >= minRang && !ids.includes(p.benutzer_id));
+  const hoeher = art === 'stand' ? R().stand === 'alle' || darfMarkt((stand(ref) || {}).markt_id) : R().markt === 'alle';
+  // Verantwortung heißt: dieses einrichten dürfen; zustimmen kann nur, wer registriert ist
+  const kandidaten = (D.personen || []).filter(p => !p.eingeladen && !ids.includes(p.benutzer_id));
   const v = ui.vw && ui.vw.art === art && ui.vw.ref === ref ? ui.vw : null;
   return `<div data-sofort class="vblock"><h3 class="sub">Verantwortlich</h3><div class="vlist">${ids.map(id => `<span class="pill s">${esc(personName(id) || '?')}${id === ich ? ' (du)' : ''}${hoeher && ids.length > 1 && id !== ich ? ` <button class="xbtn" data-ventf="${esc(id)}" aria-label="entfernen">×</button>` : ''}</span>`).join('')}</div>
     ${
@@ -64,28 +64,19 @@ function bindVerantw(root, art, ref, erfassen) {
 }
 
 /* ---------- Stand einrichten ---------- */
-function standDaten(st, eltern, personen) {
+function standDaten(st, eltern) {
   ui.se = {
     stand_id: st ? st.stand_id : '',
     markt_id: st ? st.markt_id : ui.neuMarkt,
     name: st ? st.name : '',
     kategorien: st ? (st.kategorien === 'ALLE' ? 'ALLE' : st.kategorien.slice()) : 'ALLE',
-    standzeiten: st ? st.standzeiten.map(z => Object.assign({}, z)) : [],
-    leitung: st && st.leitung ? st.leitung.map(l => l.benutzer_id) : [],
-    personen: personen || null,
     eltern
   };
-  ui.se.leitungAlt = ui.se.leitung.slice();
 }
 function seErfassen(root) {
   const se = ui.se;
   const n = root.querySelector('#se-n');
   if (n) se.name = n.value.trim();
-  se.standzeiten = [...root.querySelectorAll('.zrow')].map(r => ({
-    datum: r.querySelector('[data-zd]').value,
-    von: r.querySelector('[data-zv]').value,
-    bis: r.querySelector('[data-zb]').value
-  }));
 }
 /* Produkte im Sortiment ein- und ausblenden: wirkt sofort, ausgeblendete fehlen in der Kasse */
 function sortimentSchalter(se) {
@@ -112,18 +103,20 @@ function preisKategorien(se) {
 P.standedit = {
   form: true,
   open: data => {
-    if (!data) standDaten(stand(), null, null);
+    if (!data) standDaten(stand(), null);
   },
   eltern: () => ui.se && ui.se.eltern,
   titel: () => (ui.se.stand_id ? (ui.se.eltern ? ui.se.name || 'Stand' : 'Stand einrichten') : 'Neuer Stand'),
   body: () => {
     const se = ui.se,
       alle = se.kategorien === 'ALLE';
-    const m = MAERKTE().find(x => x.markt_id === se.markt_id);
     return `<div class="field"><label for="se-n">Name</label><input id="se-n" value="${esc(se.name)}"></div>
-      <h3 class="sub">Standzeiten${m ? ' · ' + esc(m.name) : ''}</h3>
-      ${se.standzeiten.map((z, i) => `<div class="zrow"><input type="date" data-zd value="${esc(z.datum)}" aria-label="Datum"><input type="time" data-zv value="${esc(z.von)}" aria-label="von"><input type="time" data-zb value="${esc(z.bis)}" aria-label="bis"><button class="del" data-zx="${i}" aria-label="Tag entfernen">${I.trash}</button></div>`).join('')}
-      <button class="mini-btn" style="margin:0;align-self:flex-start" data-x="ztag">+ Tag</button>
+      ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
+      ${
+        se.stand_id
+          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Aufgabenliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>`
+          : ''
+      }
       <h3 class="sub">Sortiment</h3>
       <div class="chips wrap">
         <button class="chip" data-kat="ALLE" aria-pressed="${alle}">Alle</button>
@@ -135,28 +128,14 @@ P.standedit = {
           .join('')}</div>
       ${se.stand_id && stand(se.stand_id) ? sortimentSchalter(se) : ''}
       ${
-        se.personen && (!se.stand_id || darfStand(se.stand_id))
-          ? `<h3 class="sub">Standleitung</h3><div class="chips wrap">${
-              se.personen
-                .filter(p => ROLLEN[p.rolle] >= 2)
-                .map(
-                  p =>
-                    `<button class="chip" data-sl="${esc(p.benutzer_id)}" aria-pressed="${se.leitung.includes(p.benutzer_id)}">${esc(p.name)}</button>`
-                )
-                .join('') || '<span class="muted">Niemand mit Rolle Standleitung</span>'
-            }</div>`
-          : ''
-      }
-      ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
-      ${
-        se.stand_id
-          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Checkliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
-        ${darfMarkt(se.markt_id) ? (ui.confirm === 'arch' ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>` : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>') : ''}`
+        se.stand_id && darfMarkt(se.markt_id)
+          ? ui.confirm === 'arch'
+            ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>`
+            : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>'
           : ''
       }`;
   },
-  leiste: () =>
-    `<button class="btn wide" data-x="spe">${!ui.se.stand_id || darfStand(ui.se.stand_id) ? 'Speichern' : 'Änderung vorschlagen'}</button>`,
+  leiste: () => '<button class="btn wide" data-x="spe">Speichern</button>',
   bind: root => {
     const se = ui.se;
     if (se.stand_id) bindVerantw(root, 'stand', se.stand_id, () => seErfassen(root));
@@ -164,20 +143,6 @@ P.standedit = {
       const b = root.querySelector(`[data-x="${k}"]`);
       if (b) b.addEventListener('click', () => f(b));
     };
-    x('ztag', () => {
-      seErfassen(root);
-      const letzte = se.standzeiten[se.standzeiten.length - 1];
-      const d = letzte && letzte.datum ? new Date(new Date(letzte.datum + 'T12:00:00').getTime() + 864e5).toLocaleDateString('sv-SE') : today();
-      se.standzeiten.push({ datum: d, von: letzte ? letzte.von : '10:00', bis: letzte ? letzte.bis : '20:00' });
-      render();
-    });
-    root.querySelectorAll('[data-zx]').forEach(b =>
-      b.addEventListener('click', () => {
-        seErfassen(root);
-        se.standzeiten.splice(+b.dataset.zx, 1);
-        render();
-      })
-    );
     root.querySelectorAll('[data-sorti]').forEach(b =>
       b.addEventListener('click', () => {
         seErfassen(root);
@@ -205,14 +170,6 @@ P.standedit = {
         render();
       })
     );
-    root.querySelectorAll('[data-sl]').forEach(b =>
-      b.addEventListener('click', () => {
-        seErfassen(root);
-        const id = b.dataset.sl;
-        se.leitung = se.leitung.includes(id) ? se.leitung.filter(y => y !== id) : se.leitung.concat(id);
-        render();
-      })
-    );
     x('preise', () => {
       seErfassen(root);
       go('preise');
@@ -236,53 +193,25 @@ P.standedit = {
     const speichern = async archiviert => {
       seErfassen(root);
       if (!se.name) return toast('Name fehlt');
-      if (se.standzeiten.some(z => !z.datum || !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Standzeiten prüfen');
-      const mk = MAERKTE().find(x => x.markt_id === se.markt_id);
-      if (mk && !archiviert) {
-        const aus = se.standzeiten.find(z => z.datum < mk.datum_von || z.datum > mk.datum_bis);
-        if (aus) return toast('Standzeit ' + fmtDate(aus.datum) + ' liegt außerhalb des Markts');
-      }
       const daten = {
         stand_id: se.stand_id,
         markt_id: se.markt_id,
         name: se.name,
         kategorien: se.kategorien,
-        standzeiten: se.standzeiten,
         archiviert: !!archiviert
       };
-      let r;
       if (se.stand_id) {
         // bestehender Stand: im Hintergrund speichern, sofort lokal übernehmen
-        const vorschlag = !darfStand(se.stand_id);
         aktion('stand_speichern', { stand: daten });
-        if (!vorschlag && D) {
+        if (D) {
           if (archiviert) D.staende = (D.staende || []).filter(x => x.stand_id !== se.stand_id);
           else {
             const x = (D.staende || []).find(x => x.stand_id === se.stand_id);
-            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien, standzeiten: se.standzeiten.map(z => Object.assign({}, z)) });
+            if (x) Object.assign(x, { name: se.name, kategorien: se.kategorien });
           }
           lsSet(KEY_DATA, D);
         }
-        r = { ok: true, stand_id: se.stand_id, vorschlag };
-      } else {
-        r = await call({ aktion: 'stand_speichern', stand: daten }, true);
-        if (!r.ok) return;
-      }
-      if (r.vorschlag) {
-        ui.confirm = null;
-        toast('Vorschlag an die Verantwortlichen gesendet');
-        if (se.eltern) go(se.eltern, { zurueck: true });
-        else home();
-        return;
-      }
-      if (se.personen) {
-        se.leitung
-          .filter(i => !se.leitungAlt.includes(i))
-          .forEach(id => aktion('zustaendigkeit', { art: 'stand', ref_id: r.stand_id, ziel_id: id, an: true }));
-        se.leitungAlt
-          .filter(i => !se.leitung.includes(i))
-          .forEach(id => aktion('zustaendigkeit', { art: 'stand', ref_id: r.stand_id, ziel_id: id, an: false }));
-      }
+      } else if (!(await call({ aktion: 'stand_speichern', stand: daten }, true)).ok) return;
       ui.confirm = null;
       if (archiviert && S.stand_id === se.stand_id) {
         S.stand_id = null;
@@ -345,77 +274,61 @@ P.preise = {
     })
 };
 
-/* ---------- Märkte & Stände ---------- */
+/* ---------- Märkte verwalten (Verein) und Stände bearbeiten (Markt) ---------- */
 const strukturLaden = () => laden('struktur', { aktion: 'struktur' });
-P.struktur = {
+const zeitraum = m => (m.datum_von ? fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '') : '');
+const archivKnopf = () => `<button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+function bindArchiv(root) {
+  const ar = root.querySelector('[data-archiv]');
+  if (ar)
+    ar.addEventListener('click', () => {
+      ui.zeigeArchiv = !ui.zeigeArchiv;
+      render();
+    });
+}
+const darfMaerkte = () => !!(R().markt || ((D && D.rechte && D.rechte.markt_aendern) || []).length);
+P.maerkte = {
   key: 'struktur',
-  titel: 'Märkte & Stände',
+  titel: 'Märkte verwalten',
   open: strukturLaden,
   body: () =>
     geladen('struktur', x => {
-      const aktiv = x.maerkte.filter(m => !m.archiviert || ui.zeigeArchiv);
+      const plan = new Set(planMaerkte().map(({ m }) => m.markt_id));
       return `${
-        aktiv
+        x.maerkte
+          .filter(m => m.aendern && (!m.archiviert || ui.zeigeArchiv))
           .map(
             m => `<div class="card">
-      <div class="hd"><b>${rang() >= 4 && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b><span class="acts">${m.recht ? `<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">Bearbeiten</button>` : ''}</span></div>
-      <span class="muted">${esc([m.ort, m.datum_von && fmtDate(m.datum_von) + (m.datum_bis && m.datum_bis !== m.datum_von ? ' – ' + fmtDate(m.datum_bis) : '')].filter(Boolean).join(' · '))}${
-        m.leitung.filter(l => l.verantwortlich).length
-          ? ' · Verantwortlich: ' +
-            esc(
-              m.leitung
-                .filter(l => l.verantwortlich)
-                .map(l => l.name)
-                .join(', ')
-            )
-          : ''
-      }${m.archiviert ? ' · archiviert' : ''}</span>
+      <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b></div>
+      <span class="muted">${esc(
+        [zeitraum(m), m.verantw.length && 'Verantwortlich: ' + m.verantw.map(l => l.name).join(', '), m.archiviert && 'archiviert']
+          .filter(Boolean)
+          .join(' · ')
+      )}</span>
       ${m.check && m.check[1] ? `<div class="ampel">${ampelPill(m.check[0] === m.check[1] ? 'gr' : 'ge', '✓ ' + m.check[0] + '/' + m.check[1])}</div>` : ''}
-      ${x.staende
-        .filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv))
-        .map(
-          s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
-        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
-        ${s.recht ? `<div class="acts">${!s.archiviert && stand(s.stand_id) ? `<button class="mini-btn" data-spl="${esc(s.stand_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
-        )
-        .join('')}
-      ${m.aendern ? `<button class="mini-btn" style="margin:0;align-self:flex-start" data-mned="${esc(m.markt_id)}">+ Stand</button>` : ''}</div>`
+      <div class="acts">${plan.has(m.markt_id) ? `<button class="mini-btn" data-mpl="${esc(m.markt_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">${I.edit} Bearbeiten</button></div></div>`
           )
           .join('') || listeLeer('Kein Markt')
-      }
-      <p class="muted" style="margin:0">★ verantwortlich</p>
-      <button class="mini-btn" style="margin:0" data-archiv>${ui.zeigeArchiv ? 'Archiv ausblenden' : 'Archiv zeigen'}</button>`;
+      }${archivKnopf()}`;
     }),
-  leiste: () => '<button class="btn wide" data-neu>Neuer Markt</button>',
+  leiste: () => (R().markt ? '<button class="btn wide" data-neu>Neuer Markt</button>' : ''),
   bind: root => {
     const x = L.struktur || {};
-    root.querySelector('[data-neu]').addEventListener('click', () => {
-      ui.me = { markt_id: '', name: '', ort: '', datum_von: today(), datum_bis: today(), archiviert: false, leitung: [], leitungAlt: [] };
-      go('marktedit');
-    });
-    const ar = root.querySelector('[data-archiv]');
-    if (ar)
-      ar.addEventListener('click', () => {
-        ui.zeigeArchiv = !ui.zeigeArchiv;
-        render();
+    const n = root.querySelector('[data-neu]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.me = {
+          markt_id: '',
+          name: '',
+          datum_von: today(),
+          datum_bis: plusTag(today(), 1),
+          zeiten: [],
+          archiviert: false
+        };
+        go('marktedit');
       });
-    root.querySelectorAll('[data-sted]').forEach(b =>
-      b.addEventListener('click', () => {
-        const s = x.staende.find(y => y.stand_id === b.dataset.sted);
-        if (s.recht) {
-          standDaten(s, 'struktur', x.personen);
-          go('standedit', true);
-        }
-      })
-    );
-    root.querySelectorAll('[data-spl]').forEach(b => b.addEventListener('click', () => go('plan', { stand_id: b.dataset.spl })));
-    root.querySelectorAll('[data-mned]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.neuMarkt = b.dataset.mned;
-        standDaten(null, 'struktur', x.personen);
-        go('standedit', true);
-      })
-    );
+    bindArchiv(root);
+    root.querySelectorAll('[data-mpl]').forEach(b => b.addEventListener('click', () => go('plan', { markt_id: b.dataset.mpl })));
     root.querySelectorAll('[data-mcp]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.mcp);
@@ -426,18 +339,78 @@ P.struktur = {
     root.querySelectorAll('[data-med]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.med);
-        ui.me = Object.assign({}, m, { leitung: m.leitung.map(l => l.benutzer_id) });
-        ui.me.leitungAlt = ui.me.leitung.slice();
+        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)) });
         go('marktedit');
       })
     );
+  }
+};
+/* Märkte, in denen man Stände sieht oder anlegen darf; gewählt bleibt ui.mz */
+function standMaerkte(x) {
+  const l = x.maerkte.filter(m => !m.archiviert && (m.aendern || x.staende.some(s => s.markt_id === m.markt_id)));
+  if (!l.some(m => m.markt_id === ui.mz)) ui.mz = (l.find(m => m.markt_id === (stand() || {}).markt_id) || l[0] || {}).markt_id;
+  return l;
+}
+P.staendeedit = {
+  key: 'struktur',
+  titel: 'Stände bearbeiten',
+  open: strukturLaden,
+  body: () =>
+    geladen('struktur', x => {
+      const l = standMaerkte(x),
+        m = l.find(y => y.markt_id === ui.mz);
+      if (!m) return listeLeer('Kein Markt');
+      const st = x.staende.filter(s => s.markt_id === m.markt_id && (!s.archiviert || ui.zeigeArchiv));
+      return `${l.length > 1 ? `<div class="chips daytabs">${l.map(y => `<button class="chip" data-mz="${esc(y.markt_id)}" aria-pressed="${y.markt_id === ui.mz}">${esc(y.name)}</button>`).join('')}</div>` : ''}
+      ${
+        st.length
+          ? `<div class="card">${st
+              .map(
+                s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.verantw.map(l => l.name).join(', ') || 'ohne Verantwortliche')}${s.archiviert ? ' · archiviert' : ''}</small></div>
+        ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
+        ${s.recht ? `<div class="acts"><button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
+              )
+              .join('')}</div>`
+          : listeLeer('Kein Stand')
+      }
+      ${archivKnopf()}`;
+    }),
+  leiste: () => {
+    const m = ((L.struktur && L.struktur.maerkte) || []).find(y => y.markt_id === ui.mz);
+    return m && m.aendern ? '<button class="btn wide" data-mned>Neuer Stand</button>' : '';
+  },
+  bind: root => {
+    const x = L.struktur || {};
+    bindArchiv(root);
+    root.querySelectorAll('[data-mz]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.mz = b.dataset.mz;
+        render();
+      })
+    );
+    root.querySelectorAll('[data-sted]').forEach(b =>
+      b.addEventListener('click', () => {
+        standDaten(
+          x.staende.find(y => y.stand_id === b.dataset.sted),
+          'staendeedit'
+        );
+        go('standedit', true);
+      })
+    );
+    const n = root.querySelector('[data-mned]');
+    if (n)
+      n.addEventListener('click', () => {
+        ui.neuMarkt = ui.mz;
+        standDaten(null, 'staendeedit');
+        go('standedit', true);
+      });
   }
 };
 /* Ampel je Stand: rot = keine Verantwortlichen oder heute niemand eingeteilt, gelb = Lücken oder offene Checkliste */
 const ampelPill = (f, t) => `<span class="apill ${f}">${esc(t)}</span>`;
 function standAmpel(s) {
   if (s.archiviert) return '';
-  const ohneV = !s.leitung.some(l => l.verantwortlich),
+  const ohneV = !s.verantw.length,
     p = s.plan;
   if (ohneV || (p && p.datum === today() && p.luecke > 0 && !p.schichten)) return 'ro';
   if ((p && p.luecke > 0) || (s.check && s.check[0] < s.check[1])) return 'ge';
@@ -446,7 +419,7 @@ function standAmpel(s) {
 function standAmpelPills(s) {
   const out = [],
     p = s.plan;
-  if (!s.leitung.some(l => l.verantwortlich)) out.push(ampelPill('ro', 'keine Verantwortlichen'));
+  if (!s.verantw.length) out.push(ampelPill('ro', 'keine Verantwortlichen'));
   if (p)
     out.push(
       p.luecke > 0
@@ -461,32 +434,33 @@ function standAmpelPills(s) {
   if (s.check && s.check[1]) out.push(ampelPill(s.check[0] === s.check[1] ? 'gr' : 'ge', '✓ ' + s.check[0] + '/' + s.check[1]));
   return out.join('');
 }
+const plusTag = (d, n) => new Date(new Date(d + 'T12:00:00').getTime() + n * 864e5).toLocaleDateString('sv-SE');
+/* Je Markttag eine Zeile; vorhandene Zeiten bleiben, neue Tage übernehmen die Zeit des Vortags */
+function meTage(m) {
+  const l = [];
+  for (let d = m.datum_von; d && d <= (m.datum_bis || m.datum_von) && l.length < 31; d = plusTag(d, 1)) {
+    const v = l[l.length - 1];
+    l.push(m.zeiten.find(z => z.datum === d) || { datum: d, von: v ? v.von : '10:00', bis: v ? v.bis : '20:00' });
+  }
+  return (m.zeiten = l);
+}
 P.marktedit = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: () => (ui.me.markt_id ? ui.me.name || 'Markt' : 'Neuer Markt'),
   body: () => {
-    const m = ui.me,
-      pers = (L.struktur && L.struktur.personen) || [];
+    const m = ui.me;
     return `<div class="field"><label for="me-n">Name</label><input id="me-n" value="${esc(m.name)}"></div>
-      <div class="field"><label for="me-o">Ort</label><input id="me-o" value="${esc(m.ort)}"></div>
       <div class="formrow"><div class="field"><label for="me-v">Von</label><input type="date" id="me-v" value="${esc(m.datum_von)}"></div><div class="field"><label for="me-b">Bis</label><input type="date" id="me-b" value="${esc(m.datum_bis)}"></div></div>
-      ${rang() >= 4 && GRUPPEN_L().length ? `<div class="field"><label for="me-g">${GRUPPE}</label><select id="me-g">${optionen([['', 'alle ' + GRUPPEN]].concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), m.gruppe_id === undefined ? S.user.gruppe_id : m.gruppe_id)}</select></div>` : ''}
-      ${
-        rang() >= 4 && !m.markt_id
-          ? `<h3 class="sub">Marktleitung</h3><div class="chips wrap">${
-              pers
-                .filter(p => ROLLEN[p.rolle] >= 3)
-                .map(
-                  p =>
-                    `<button class="chip" data-ml="${esc(p.benutzer_id)}" aria-pressed="${m.leitung.includes(p.benutzer_id)}">${esc(p.name)}</button>`
-                )
-                .join('') || '<span class="muted">Niemand mit Rolle Marktleitung</span>'
-            }</div>`
-          : ''
-      }
+      ${meTage(m)
+        .map(
+          z =>
+            `<div class="zrow"><span>${fmtDate(z.datum)}</span><input type="time" step="900" data-zv="${z.datum}" value="${esc(z.von)}" aria-label="von"><input type="time" step="900" data-zb="${z.datum}" value="${esc(z.bis)}" aria-label="bis"></div>`
+        )
+        .join('')}
+      ${kann('admin') && GRUPPEN_L().length ? `<div class="field"><label for="me-g">${GRUPPE}</label><select id="me-g">${optionen([['', 'alle ' + GRUPPEN]].concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), m.gruppe_id === undefined ? S.user.gruppe_id : m.gruppe_id)}</select></div>` : ''}
       ${m.markt_id ? verantwHtml('markt', m.markt_id) : ''}
-      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Checkliste</span></button></div>` : ''}
+      ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Aufgabenliste</span></button></div>` : ''}
       ${m.markt_id ? `<label class="check"><input type="checkbox" id="me-a" ${m.archiviert ? 'checked' : ''}> Archiviert</label>` : ''}`;
   },
   leiste: () => `<button class="btn wide" data-spe>${!ui.me.markt_id || darfMarkt(ui.me.markt_id) ? 'Speichern' : 'Änderung vorschlagen'}</button>`,
@@ -501,44 +475,44 @@ P.marktedit = {
       });
     const erfassen = () => {
       m.name = val(root, '#me-n');
-      m.ort = val(root, '#me-o');
       m.datum_von = val(root, '#me-v');
       m.datum_bis = val(root, '#me-b');
+      m.zeiten.forEach(z => {
+        const v = root.querySelector(`[data-zv="${z.datum}"]`),
+          b = root.querySelector(`[data-zb="${z.datum}"]`);
+        if (v) z.von = v.value;
+        if (b) z.bis = b.value;
+      });
       const a = root.querySelector('#me-a');
       if (a) m.archiviert = a.checked;
       if (root.querySelector('#me-g')) m.gruppe_id = val(root, '#me-g');
     };
-    root.querySelectorAll('[data-ml]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        const id = b.dataset.ml;
-        m.leitung = m.leitung.includes(id) ? m.leitung.filter(y => y !== id) : m.leitung.concat(id);
-        render();
-      })
-    );
+    root.querySelector('#me-v').addEventListener('change', () => {
+      erfassen();
+      if (m.datum_von) m.datum_bis = plusTag(m.datum_von, 1);
+      render();
+    });
+    root.querySelector('#me-b').addEventListener('change', () => {
+      erfassen();
+      render();
+    });
     const b = root.querySelector('[data-spe]');
     b.addEventListener('click', () =>
       tue(b, async () => {
         erfassen();
         if (!m.name) return toast('Name fehlt');
+        if (!m.datum_von || m.datum_bis < m.datum_von) return toast('Datum prüfen');
+        if (meTage(m).some(z => !z.von || !z.bis || toMin(z.bis) <= toMin(z.von))) return toast('Zeiten prüfen');
         const r = await call({ aktion: 'markt_speichern', markt: m }, true);
         if (!r.ok) return;
         if (r.vorschlag) {
           toast('Vorschlag an die Verantwortlichen gesendet');
-          go('struktur');
+          go('maerkte');
           return;
-        }
-        if (rang() >= 4) {
-          m.leitung
-            .filter(i => !m.leitungAlt.includes(i))
-            .forEach(id => aktion('zustaendigkeit', { art: 'markt', ref_id: r.markt_id, ziel_id: id, an: true }));
-          m.leitungAlt
-            .filter(i => !m.leitung.includes(i))
-            .forEach(id => aktion('zustaendigkeit', { art: 'markt', ref_id: r.markt_id, ziel_id: id, an: false }));
         }
         toast('Gespeichert');
         strukturLaden();
-        go('struktur');
+        go('maerkte');
         sync();
       })
     );
@@ -548,9 +522,9 @@ P.marktedit = {
 /* ---------- Markt kopieren ---------- */
 P.kopieren = {
   form: true,
-  eltern: 'struktur',
+  eltern: 'maerkte',
   titel: 'Markt kopieren',
-  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Stände, Standzeiten (auf die neuen Tage verschoben), Sortiment, Preise, Checklisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
+  body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Aufgabenlisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
     <div class="field"><label for="kp-d">Erster Markttag</label><input type="date" id="kp-d" value="${esc(ui.kp.datum_von)}"></div>`,
   leiste: () => '<button class="btn wide" data-kp>Kopieren</button>',
@@ -565,7 +539,7 @@ P.kopieren = {
         if (r.ok) {
           toast('Kopiert · ' + r.staende + ' Stände');
           strukturLaden();
-          go('struktur', { zurueck: true });
+          go('maerkte', { zurueck: true });
           sync();
         }
       })
@@ -686,14 +660,14 @@ async function bildVerkleinern(f, w, h, zuschneiden) {
 }
 P.produkt = {
   form: true,
-  eltern: () => ui.pe && ui.pe.eltern,
-  titel: () => (ui.pe.produkt_id ? 'Produkt bearbeiten' : rang() >= 3 ? 'Neues Produkt' : 'Produkt vorschlagen'),
+  eltern: () => ui.pe && (ui.pe.eltern || (ui.service ? '~service' : null)),
+  titel: () => (ui.pe.produkt_id ? 'Produkt bearbeiten' : 'Neues Produkt'),
   body: () => {
     const p = ui.pe,
       b = p.bildVorschlag || p.bild,
       src = p.neuBild || p._bildUrl || (b ? imgUrl('bilder', b) : '');
-    const pv = rang() < 3 && (prod(p.produkt_id) || {}).verantwortlich_id === S.user.benutzer_id;
-    const ml = rang() >= 3;
+    const ml = R().produkte === 'verwalten';
+    const pv = !ml && (prod(p.produkt_id) || {}).verantwortlich_id === S.user.benutzer_id;
     const vm = p.vmodus || (p.verantwortlich_platzhalter && !p.verantwortlich_id ? 'p' : 'b');
     return `${
       ml
@@ -722,7 +696,7 @@ P.produkt = {
     }
       ${
         ml
-          ? `<div class="formrow">${rang() >= 4 ? `<div class="field"><label for="pe-s">Sortierung</label><input id="pe-s" inputmode="numeric" value="${p.sortierung}"></div>` : ''}<label class="check" style="align-self:end"><input type="checkbox" id="pe-a" ${p.aktiv ? 'checked' : ''}> Aktiv</label></div>
+          ? `<div class="formrow">${kann('admin') ? `<div class="field"><label for="pe-s">Sortierung</label><input id="pe-s" inputmode="numeric" value="${p.sortierung}"></div>` : ''}<label class="check" style="align-self:end"><input type="checkbox" id="pe-a" ${p.aktiv ? 'checked' : ''}> Aktiv</label></div>
       <div class="field"><label for="pe-sb">Suchbegriffe</label><input id="pe-sb" value="${esc(p.suchbegriffe || '')}" autocomplete="off"></div>
       <div class="field"><label for="pe-pf">Pfand dazu</label><select id="pe-pf">${optionen([['', 'kein Pfand']].concat(pfandListe(p).map(x => [x.produkt_id, x.name + ' · ' + eur(x.preis)])), p.pfand_id || '')}</select></div>`
           : ''
@@ -733,7 +707,7 @@ P.produkt = {
         <label class="mini-btn" style="align-self:flex-start;margin:0">+ Datei<input type="file" accept="image/*,application/pdf" id="pe-z" multiple hidden></label></div>`;
   },
   leiste: () =>
-    `<button class="btn wide" data-spe>${ui.pe.uebernehmen ? 'Übernehmen' : rang() >= 3 || (prod(ui.pe.produkt_id) || {}).verantwortlich_id === S.user.benutzer_id ? 'Speichern' : 'Zur Bestätigung senden'}</button>`,
+    `<button class="btn wide" data-spe>${ui.pe.uebernehmen ? 'Übernehmen' : R().produkte === 'verwalten' || kann('admin') || (prod(ui.pe.produkt_id) || {}).verantwortlich_id === S.user.benutzer_id ? 'Speichern' : 'Zur Bestätigung senden'}</button>`,
   bind: root => {
     const p = ui.pe;
     const erfassen = () => {
@@ -836,7 +810,7 @@ P.produkt = {
               beschreibung: p.beschreibung,
               info_dateien: p.info_dateien
             },
-            rang() >= 3
+            R().produkte === 'verwalten'
               ? {
                   verantwortlich_id: p.verantwortlich_id || '',
                   verantwortlich_platzhalter: p.verantwortlich_platzhalter || '',
@@ -849,10 +823,11 @@ P.produkt = {
           zusatzdateien: p.neuDateien.map(f => ({ name: f.name, mime: f.mime, data: f.url.split(',')[1] }))
         };
         if (p.uebernehmen) daten.vorschlag_uebernehmen = true;
-        const preisVorschlag = rang() < 3 && p.preis !== (prod(p.produkt_id) || {}).preis;
+        const ml = R().produkte === 'verwalten';
+        const preisVorschlag = !ml && p.preis !== (prod(p.produkt_id) || {}).preis;
         // Mit PDF oder sehr großen Dateien warten, sonst im Hintergrund speichern
         const gross = p.neuDateien.some(f => f.mime === 'application/pdf') || p.neuDateien.reduce((a, f) => a + f.url.length, 0) > 1500000;
-        const vorschlag = rang() < 3 && (prod(p.produkt_id) || {}).verantwortlich_id !== S.user.benutzer_id && rang() < 4;
+        const vorschlag = !ml && (prod(p.produkt_id) || {}).verantwortlich_id !== S.user.benutzer_id && !kann('admin');
         let r;
         if (gross) {
           r = await call(Object.assign({ aktion: 'produkt_speichern' }, daten), true);
@@ -879,7 +854,7 @@ P.produkt = {
           D.hinweise = (D.hinweise || []).filter(h => !((h.typ === 'produkt' || h.typ === 'produktaenderung') && h.id === p.produkt_id));
         // Liste sofort aktualisieren, nach dem Abgleich frisch laden
         const pl = L.produkte && L.produkte.produkte;
-        if (pl && !r.vorschlag && rang() >= 3) {
+        if (pl && !r.vorschlag && ml) {
           const i = pl.findIndex(x => x.produkt_id === r.produkt_id),
             alt = i >= 0 ? pl[i] : {};
           const pers = (D.personen || []).find(x => x.benutzer_id === p.verantwortlich_id);
@@ -901,15 +876,16 @@ P.produkt = {
               bild: r.bild || alt.bild || '',
               info_dateien: p.info_dateien.concat(p.neuDateien.map(f => f.name))
             },
-            rang() >= 4 || i < 0 ? { sortierung: i < 0 && rang() < 4 ? 9999 : p.sortierung } : {},
+            kann('admin') || i < 0 ? { sortierung: i < 0 && !kann('admin') ? 9999 : p.sortierung } : {},
             p.neuBild ? { _bildUrl: p.neuBild } : {}
           );
           if (i >= 0) pl[i] = neu;
           else pl.push(neu);
         }
         if (p.neuBild && r.bild) IMG['bilder:' + r.bild] = { url: p.neuBild, t: '' };
-        if (rang() >= 2) nachAbgleich(produkteLaden);
+        if (R().produkte) nachAbgleich(produkteLaden);
         if (p.eltern) go(p.eltern, p.eltern === 'standedit' ? true : undefined);
+        else if (ui.service) zurueckZuProdukten();
         else home();
         sync();
       })
@@ -918,17 +894,6 @@ P.produkt = {
 };
 
 /* ---------- Meine Produkte (Produktverantwortliche) ---------- */
-P.meineprodukte = {
-  titel: 'Meine Produkte',
-  body: () => {
-    const l = meineProdukte();
-    return l.length
-      ? `<div class="plist">${l.map(p => `<button class="prow" data-mp="${esc(p.produkt_id)}"><span class="dot" style="background:${esc(kat(p.kategorie).farbe)}"></span><span class="pn"><b>${esc(p.name)}</b><small>${esc(p.kategorie)}</small></span><b class="num">${eur(p.preis)}</b></button>`).join('')}</div>`
-      : listeLeer('Keine Produkte');
-  },
-  bind: root => root.querySelectorAll('[data-mp]').forEach(b => b.addEventListener('click', () => openProdukt(b.dataset.mp, 'meineprodukte')))
-};
-
 /* ---------- Zuschneiden: Bild im Rahmen verschieben und zoomen ---------- */
 OV.zuschnitt = {
   titel: () => 'Zuschneiden',
@@ -1025,13 +990,12 @@ P.kategorien = {
   get form() {
     return !!ui.ke;
   },
-  eltern: () => (rang() >= 4 ? 'einstellungen' : null),
+  eltern: 'einstellungen',
   titel: 'Kategorien',
   open: () => {
     ui.ke = null;
   },
   body: () =>
-    `<p class="muted" style="margin:0">Preis je Markt: Die Standleitung legt die Preise dieser Kategorie für ihren Markt fest.</p>` +
     KATS()
       .slice()
       .sort((a, b) => a.sortierung - b.sortierung)
@@ -1040,8 +1004,7 @@ P.kategorien = {
           ? katForm()
           : `<button class="prow" data-ked="${esc(k.kategorie)}"><span class="dot" style="background:${esc(k.farbe)}"></span><span class="pn"><b>${esc(k.kategorie)}</b><small>Sortierung ${k.sortierung}</small></span>${k.preis_je_markt ? '<span class="pill s">Preis je Markt</span>' : ''}</button>`
       )
-      .join('') +
-    (ui.ke && !ui.ke.alt ? katForm() : ''),
+      .join('') + (ui.ke && !ui.ke.alt ? katForm() : ''),
   leiste: () => (ui.ke ? '' : '<button class="btn wide" data-neu>Neue Kategorie</button>'),
   bind: root => {
     const n = root.querySelector('[data-neu]');
@@ -1089,14 +1052,64 @@ P.kategorien = {
   }
 };
 function katForm() {
-  const k = ui.ke,
-    nurFarbe = rang() < 4 && !!k.alt; // Marktleitung: bestehende Kategorien nur umfärben
-  return `<div class="katform card"><div class="formrow"><div class="field"><input id="ke-n" value="${esc(k.kategorie)}" placeholder="Name" aria-label="Name" ${nurFarbe ? 'disabled' : ''}></div><input id="ke-f" type="color" value="${esc(k.farbe || '#5E6A61')}" aria-label="Farbe"></div>
-    <div class="formrow"${nurFarbe ? ' hidden' : ''}><div class="field"><label for="ke-s">Sortierung</label><input id="ke-s" inputmode="numeric" value="${k.sortierung}"></div><label class="check" style="align-self:end"><input type="checkbox" id="ke-p" ${k.preis_je_markt ? 'checked' : ''}> Preis je Markt</label></div>
+  const k = ui.ke;
+  return `<div class="katform card"><div class="formrow"><div class="field"><input id="ke-n" value="${esc(k.kategorie)}" placeholder="Name" aria-label="Name"></div><input id="ke-f" type="color" value="${esc(k.farbe || '#5E6A61')}" aria-label="Farbe"></div>
+    <div class="formrow"><div class="field"><label for="ke-s">Sortierung</label><input id="ke-s" inputmode="numeric" value="${k.sortierung}"></div><label class="check" style="align-self:end"><input type="checkbox" id="ke-p" ${k.preis_je_markt ? 'checked' : ''}> Preis je Markt</label></div>
     <div class="acts"><button class="btn ghost sm" data-x="abbr">Abbrechen</button><button class="btn sm" style="margin-left:auto" data-x="spe">Speichern</button></div></div>`;
 }
 
-/* ---------- Personen & Rollen ---------- */
+/* ---------- Rechte-Editor: Rolle als Vorlage, „Anpassen“ für einzelne Rechte (nur eigene) ---------- */
+function rechteEditor(id, st) {
+  const mein = R(),
+    rollen = ROLLEN.filter(r => rechteTeil(VORLAGEN[r], mein));
+  const zeile = ([k, t, stufen]) => {
+    const w = st.rechte[k] || '';
+    if (!stufen)
+      return `<label class="check${mein[k] ? '' : ' aus'}"><input type="checkbox" data-rk="${k}" ${w ? 'checked' : ''} ${mein[k] ? '' : 'disabled'}> ${esc(t)}</label>`;
+    const erlaubt = x => STUFEN[k].indexOf(x) <= STUFEN[k].indexOf(mein[k] || '');
+    return `<div class="rzeile"><span>${esc(t)}</span><div class="seg mini">${[['', '–']]
+      .concat(stufen)
+      .map(([x, n]) => `<button data-rk="${k}" data-rv="${x}" aria-pressed="${w === x}" ${erlaubt(x) ? '' : 'disabled'}>${esc(n)}</button>`)
+      .join('')}</div></div>`;
+  };
+  return `<div class="rechteed" id="${id}-re"><div class="seg">${rollen.map(r => `<button data-rr="${r}" aria-pressed="${st.rolle === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div>
+    ${st.rechte ? `<div class="rliste">${RECHTE.map(zeile).join('')}</div>` : `<button class="mini-btn" style="align-self:flex-start;margin:0" data-ranp>Anpassen</button>`}</div>`;
+}
+function bindRechteEditor(root, id, st, erfassen) {
+  const ed = root.querySelector('#' + id + '-re');
+  if (!ed) return;
+  ed.querySelectorAll('[data-rr]').forEach(b =>
+    b.addEventListener('click', () => {
+      if (erfassen) erfassen();
+      st.rolle = b.dataset.rr;
+      if (st.rechte) st.rechte = Object.assign({}, VORLAGEN[st.rolle]);
+      render();
+    })
+  );
+  const anp = ed.querySelector('[data-ranp]');
+  if (anp)
+    anp.addEventListener('click', () => {
+      if (erfassen) erfassen();
+      st.rechte = Object.assign({}, st.wirksam || VORLAGEN[st.rolle]);
+      render();
+    });
+  ed.querySelectorAll('input[data-rk]').forEach(c =>
+    c.addEventListener('change', () => {
+      if (c.checked) st.rechte[c.dataset.rk] = true;
+      else delete st.rechte[c.dataset.rk];
+    })
+  );
+  ed.querySelectorAll('button[data-rk]').forEach(b =>
+    b.addEventListener('click', () => {
+      if (b.dataset.rv) st.rechte[b.dataset.rk] = b.dataset.rv;
+      else delete st.rechte[b.dataset.rk];
+      ed.querySelectorAll(`button[data-rk="${b.dataset.rk}"]`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    })
+  );
+}
+const rolleAnzeige = b => (b.status === 'aktiv' ? b.rolle + (b.angepasst ? ' · angepasst' : '') : b.status);
+
+/* ---------- Personen & Rechte: einladen, Rechte verteilen, sperren ---------- */
 function personTrifft(b, f) {
   if (!f) return true;
   const [art, id] = f.split(':');
@@ -1109,158 +1122,233 @@ function personTrifft(b, f) {
     b.plan.some(sid => staende.includes(sid))
   );
 }
+/* Suche und Filter, gemeinsam für Personen & Rechte und die Personenverwaltung im Verein */
+function personenFilterHtml() {
+  const f = ui.pf;
+  const orte = [['', 'Alle Märkte und Stände']].concat(
+    ...MAERKTE().map(m =>
+      [['markt:' + m.markt_id, m.name]].concat(
+        STAENDE()
+          .filter(x => x.markt_id === m.markt_id)
+          .map(x => ['stand:' + x.stand_id, '  ' + x.name])
+      )
+    )
+  );
+  return `${suchfeld('uq', ui.uq || '', 'Person suchen')}
+    <div class="filterrow"><select id="pf-r" aria-label="Rolle oder Status">${optionen(
+      [['', 'Alle Rollen']].concat(
+        ROLLEN.map(r => [r, r]),
+        [
+          ['angepasst', 'Angepasst'],
+          ['eingeladen', 'Eingeladen'],
+          ['gesperrt', 'Gesperrt']
+        ]
+      ),
+      f.rolle
+    )}</select>
+    <select id="pf-o" aria-label="Markt oder Stand">${optionen(orte, f.ort)}</select>
+    ${
+      kann('admin') && GRUPPEN_L().length
+        ? `<select id="pf-g" aria-label="${GRUPPE}">${optionen(
+            [['', 'Alle ' + GRUPPEN]].concat(
+              GRUPPEN_L().map(g => [g.gruppe_id, g.name]),
+              [['-', 'ohne ' + GRUPPE]]
+            ),
+            f.gruppe
+          )}</select>`
+        : ''
+    }
+    <div class="seg mini" id="pf-s"><button data-so="name" aria-pressed="${f.sort === 'name'}">A–Z</button><button data-so="rolle" aria-pressed="${f.sort === 'rolle'}">Rolle</button></div></div>`;
+}
+function personenGefiltert(liste) {
+  const f = ui.pf,
+    q = (ui.uq || '').toLowerCase(),
+    rf = { eingeladen: 0, aktiv: 1, gesperrt: 2 };
+  return liste
+    .filter(
+      b =>
+        (!q || norm(b.name).includes(norm(q))) &&
+        (!f.rolle ||
+          (['eingeladen', 'gesperrt'].includes(f.rolle)
+            ? b.status === f.rolle
+            : f.rolle === 'angepasst'
+              ? b.angepasst
+              : b.rolle === f.rolle && b.status === 'aktiv')) &&
+        personTrifft(b, f.ort) &&
+        (!f.gruppe || (f.gruppe === '-' ? !b.gruppe_id : b.gruppe_id === f.gruppe))
+    )
+    .sort((a, b) =>
+      f.sort === 'rolle'
+        ? rf[a.status] - rf[b.status] || ROLLEN.indexOf(b.rolle) - ROLLEN.indexOf(a.rolle) || a.name.localeCompare(b.name)
+        : a.name.localeCompare(b.name)
+    );
+}
+function bindPersonenFilter(root) {
+  const f = ui.pf;
+  bindSuchfeld(root, 'uq', v => {
+    ui.uq = v;
+  });
+  [
+    ['#pf-r', 'rolle'],
+    ['#pf-o', 'ort'],
+    ['#pf-g', 'gruppe']
+  ].forEach(([sel, k]) => {
+    const e = root.querySelector(sel);
+    if (e)
+      e.addEventListener('change', () => {
+        f[k] = e.value;
+        render();
+      });
+  });
+  root.querySelectorAll('[data-so]').forEach(b =>
+    b.addEventListener('click', () => {
+      f.sort = b.dataset.so;
+      render();
+    })
+  );
+  root.querySelectorAll('[data-uo]').forEach(b =>
+    b.addEventListener('click', () => {
+      ui.offen = ui.offen === b.dataset.uo ? null : b.dataset.uo;
+      ui.confirm = null;
+      ui.pr = null;
+      render();
+    })
+  );
+}
+const personenOeffnen = data => {
+  ui.offen = (data && data.offen) || null;
+  ui.uq = '';
+  ui.pf = ui.pf || { sort: 'name', rolle: '', ort: '', gruppe: '' };
+  ui.confirm = null;
+  ui.pr = null;
+  laden('personen', { aktion: 'benutzer_liste' });
+};
+const zustText = b =>
+  b.zust
+    .map(
+      z =>
+        (z.art === 'markt' ? (MAERKTE().find(m => m.markt_id === z.ref_id) || {}).name || 'Markt' : standName(z.ref_id) || 'Stand') +
+        (z.verantwortlich ? ' ★' : '')
+    )
+    .filter(Boolean)
+    .join(', ');
 P.personen = {
   key: 'personen',
-  titel: 'Personen & Rollen',
-  kopf: () => `<button class="icon-btn rbtn" data-rechte aria-label="Rechte">${I.info}</button>`,
-  open: data => {
-    ui.offen = (data && data.offen) || null;
-    ui.uq = '';
-    ui.pf = ui.pf || { sort: 'name', rolle: '', ort: '', gruppe: '' };
-    ui.prodOffen = null;
-    ui.confirm = null;
-    laden('personen', { aktion: 'benutzer_liste' });
-  },
-  body: () => {
-    const f = ui.pf;
-    const orte = [['', 'Alle Märkte und Stände']].concat(
-      ...MAERKTE().map(m =>
-        [['markt:' + m.markt_id, m.name]].concat(
-          STAENDE()
-            .filter(x => x.markt_id === m.markt_id)
-            .map(x => ['stand:' + x.stand_id, '  ' + x.name])
-        )
-      )
-    );
-    const filter = `${suchfeld('uq', ui.uq || '', 'Person suchen')}
-      <div class="filterrow"><select id="pf-r" aria-label="Rolle oder Status">${optionen(
-        [
-          ['', 'Alle Rollen'],
-          ['Helfer', 'Helfer'],
-          ['Standleitung', 'Standleitung'],
-          ['Marktleitung', 'Marktleitung'],
-          ['Admin', 'Admin'],
-          ['wartet', 'Wartet auf Freigabe'],
-          ['gesperrt', 'Gesperrt']
-        ],
-        f.rolle
-      )}</select>
-      <select id="pf-o" aria-label="Markt oder Stand">${optionen(orte, f.ort)}</select>
-      ${
-        rang() >= 4 && GRUPPEN_L().length
-          ? `<select id="pf-g" aria-label="${GRUPPE}">${optionen(
-              [['', 'Alle ' + GRUPPEN]].concat(
-                GRUPPEN_L().map(g => [g.gruppe_id, g.name]),
-                [['-', 'ohne ' + GRUPPE]]
-              ),
-              f.gruppe
-            )}</select>`
-          : ''
-      }
-      <div class="seg mini" id="pf-s"><button data-so="name" aria-pressed="${f.sort === 'name'}">A–Z</button><button data-so="rolle" aria-pressed="${f.sort === 'rolle'}">Rolle</button></div></div>`;
-    return (
-      filter +
-      geladen('personen', x => {
-        const q = (ui.uq || '').toLowerCase();
-        const admin = rang() >= 4;
-        const rf = { wartet: 0, aktiv: 1, gesperrt: 2 };
-        const l = x.benutzer
-          .filter(
-            b =>
-              (!q || norm(b.name).includes(norm(q))) &&
-              (!f.rolle || (f.rolle === 'wartet' || f.rolle === 'gesperrt' ? b.status === f.rolle : b.rolle === f.rolle && b.status === 'aktiv')) &&
-              personTrifft(b, f.ort) &&
-              (!f.gruppe || (f.gruppe === '-' ? !b.gruppe_id : b.gruppe_id === f.gruppe))
-          )
-          .sort((a, b) =>
-            f.sort === 'rolle'
-              ? rf[a.status] - rf[b.status] || ROLLEN[b.rolle] - ROLLEN[a.rolle] || a.name.localeCompare(b.name)
-              : a.name.localeCompare(b.name)
-          );
-        return (
-          `<p class="muted" style="margin:0">${l.length} ${l.length === 1 ? 'Person' : 'Personen'}</p>` +
-            l
-              .map(b => {
-                const darf = (admin || ROLLEN[b.rolle] < 3) && b.benutzer_id !== S.user.benutzer_id;
-                const rollen = admin ? Object.keys(ROLLEN) : ['Helfer', 'Standleitung'];
-                const offen = ui.offen === b.benutzer_id;
-                const zust = b.zust
-                  .map(
-                    z =>
-                      (z.art === 'markt' ? (MAERKTE().find(m => m.markt_id === z.ref_id) || {}).name || 'Markt' : standName(z.ref_id) || 'Stand') +
-                      (z.verantwortlich ? ' ★' : '')
-                  )
-                  .filter(Boolean);
-                return `<div class="card${offen ? ' sel' : ''}"><button class="hd plain" data-uo="${esc(b.benutzer_id)}"><b>${esc(b.name)}</b><span>${admin && GRUPPEN_L().length > 1 && b.gruppe_id ? `<span class="gtag">${esc(gruppeName(b.gruppe_id))}</span> ` : ''}<span class="pill ${b.status === 'aktiv' ? 's' : b.status === 'wartet' ? 'q' : 'st'}">${b.status === 'aktiv' ? esc(b.rolle) : b.status}</span></span></button>
+  titel: 'Personen & Rechte',
+  kopf: () => `<button class="icon-btn rbtn" data-rechte aria-label="Rollen">${I.info}</button>`,
+  open: personenOeffnen,
+  body: () =>
+    personenFilterHtml() +
+    geladen('personen', x => {
+      const l = personenGefiltert(x.benutzer);
+      return (
+        `<p class="muted" style="margin:0">${l.length} ${l.length === 1 ? 'Person' : 'Personen'}</p>` +
+          l
+            .map(b => {
+              const offen = ui.offen === b.benutzer_id;
+              if (offen && b.bearbeitbar && (!ui.pr || ui.pr.id !== b.benutzer_id))
+                ui.pr = { id: b.benutzer_id, rolle: b.rolle, rechte: b.angepasst ? Object.assign({}, b.rechte) : null, wirksam: b.rechte };
+              return `<div class="card${offen ? ' sel' : ''}"><button class="hd plain" data-uo="${esc(b.benutzer_id)}"><b>${esc(b.name)}</b><span>${kann('admin') && GRUPPEN_L().length > 1 && b.gruppe_id ? `<span class="gtag">${esc(gruppeName(b.gruppe_id))}</span> ` : ''}<span class="pill ${b.status === 'aktiv' ? 's' : b.status === 'eingeladen' ? 'q' : 'st'}">${esc(rolleAnzeige(b))}</span></span></button>
           ${
             offen
-              ? `${zust.length ? `<span class="muted">${esc(zust.join(', '))}</span>` : ''}
-            ${admin && GRUPPEN_L().length ? `<div class="field"><select data-ug aria-label="${GRUPPE}">${optionen((b.gruppe_id ? [] : [['', 'ohne ' + GRUPPE]]).concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), b.gruppe_id || '')}</select></div>` : ''}
-            ${darf && b.status === 'aktiv' ? `<div class="seg">${rollen.map(r => `<button data-ur="${r}" aria-pressed="${b.rolle === r}">${r.replace('leitung', '-L.')}</button>`).join('')}</div>` : ''}
+              ? `${zustText(b) ? `<span class="muted">${esc(zustText(b))}</span>` : ''}
             ${
-              darf
-                ? `<div class="acts">${b.status === 'gesperrt' || b.status === 'wartet' ? '<button class="mini-btn" data-us="aktiv">Freigeben</button>' : '<button class="mini-btn" data-us="gesperrt">Sperren</button>'}
-              ${admin ? '<input class="pin-in num" id="np" inputmode="numeric" maxlength="6" placeholder="neue PIN" aria-label="neue PIN"><button class="mini-btn" data-pin>PIN setzen</button><button class="mini-btn" data-umb>Umbenennen</button>' : ''}</div>
-              <div class="acts">${b.produkte.length ? `<button class="mini-btn" data-prod>${ui.prodOffen === b.benutzer_id ? 'Produkte ausblenden' : 'Produktverantwortung (' + b.produkte.length + ')'}</button>` : ''}
-              ${
-                ui.confirm === 'del'
-                  ? `<span>${b.loeschbar ? 'Endgültig löschen?' : 'Entfernen? Umsätze bleiben erhalten.'}</span><button class="btn danger sm" data-del>Ja</button><button class="btn ghost sm" data-nein>Nein</button>`
-                  : `<button class="mini-btn danger-t" data-delfrage>${b.loeschbar ? 'Löschen' : 'Entfernen'}</button>`
-              }</div>
-              ${ui.prodOffen === b.benutzer_id ? `<span class="muted">${esc(b.produkte.join(', '))}</span>` : ''}`
+              b.bearbeitbar
+                ? `${rechteEditor('pr', ui.pr)}
+            <div class="acts">${b.status === 'eingeladen' ? '<button class="mini-btn" data-plink>Einladungslink</button>' : b.status === 'gesperrt' ? '<button class="mini-btn" data-us="aktiv">Freigeben</button>' : '<button class="mini-btn danger-t" data-us="gesperrt">Sperren</button>'}<button class="btn sm" style="margin-left:auto" data-prspe>Speichern</button></div>`
                 : ''
             }`
               : ''
           }</div>`;
-              })
-              .join('') || listeLeer('Niemand gefunden')
-        );
-      })
-    );
-  },
+            })
+            .join('') || listeLeer('Niemand gefunden')
+      );
+    }),
+  leiste: () => (kann('einladen') ? '<button class="btn wide" data-peinl>Person einladen</button>' : ''),
   bind: root => {
-    const f = ui.pf;
     root.querySelector('[data-rechte]').addEventListener('click', () => go('rechte'));
-    bindSuchfeld(root, 'uq', v => {
-      ui.uq = v;
-    });
-    root.querySelector('#pf-r').addEventListener('change', e => {
-      f.rolle = e.target.value;
-      render();
-    });
-    root.querySelector('#pf-o').addEventListener('change', e => {
-      f.ort = e.target.value;
-      render();
-    });
-    const pg = root.querySelector('#pf-g');
-    if (pg)
-      pg.addEventListener('change', e => {
-        f.gruppe = e.target.value;
+    const pe = root.querySelector('[data-peinl]');
+    if (pe) pe.addEventListener('click', () => go('einladen'));
+    bindPersonenFilter(root);
+    if (ui.pr) bindRechteEditor(root, 'pr', ui.pr);
+    const person = () => L.personen.benutzer.find(x => x.benutzer_id === ui.offen);
+    const sp = root.querySelector('[data-prspe]');
+    if (sp)
+      sp.addEventListener('click', () => {
+        const b = person(),
+          st = ui.pr;
+        if (st.rechte && !rechteTeil(st.rechte, R())) return toast('Nur eigene Rechte');
+        aktion('benutzer_aendern', { ziel_id: b.benutzer_id, rolle: st.rolle, rechte: st.rechte || null });
+        b.rolle = st.rolle;
+        b.rechte = st.rechte || VORLAGEN[st.rolle];
+        b.angepasst = !!st.rechte && !(rechteTeil(st.rechte, VORLAGEN[st.rolle]) && rechteTeil(VORLAGEN[st.rolle], st.rechte));
+        ui.offen = null;
+        ui.pr = null;
         render();
+        toast('Gespeichert');
       });
-    root.querySelectorAll('[data-so]').forEach(b =>
+    root.querySelectorAll('[data-us]').forEach(b =>
       b.addEventListener('click', () => {
-        f.sort = b.dataset.so;
+        aktion('benutzer_aendern', { ziel_id: ui.offen, status: b.dataset.us });
+        person().status = b.dataset.us;
         render();
+        toast(b.dataset.us === 'aktiv' ? 'Freigegeben' : 'Gesperrt');
       })
     );
-    root.querySelectorAll('[data-uo]').forEach(b =>
-      b.addEventListener('click', () => {
-        ui.offen = ui.offen === b.dataset.uo ? null : b.dataset.uo;
-        ui.confirm = null;
-        render();
-      })
-    );
+    const pl = root.querySelector('[data-plink]');
+    if (pl)
+      pl.addEventListener('click', () =>
+        tue(pl, async () => {
+          const r = await call({ aktion: 'einladung_erstellen', ziel_id: ui.offen }, true);
+          if (r.ok) go('einladen', { link: { name: r.name, url: location.origin + location.pathname + '?e=' + r.token, weitere: false } });
+        })
+      );
+  }
+};
+
+/* ---------- Verein: Personen verwalten (Admin) – Name, PIN, Stamm, löschen ---------- */
+P.personenadmin = {
+  key: 'personen',
+  eltern: 'einstellungen',
+  titel: 'Personen verwalten',
+  open: personenOeffnen,
+  body: () =>
+    personenFilterHtml() +
+    geladen(
+      'personen',
+      x =>
+        personenGefiltert(x.benutzer)
+          .map(b => {
+            const offen = ui.offen === b.benutzer_id,
+              ich = b.benutzer_id === S.user.benutzer_id;
+            return `<div class="card${offen ? ' sel' : ''}"><button class="hd plain" data-uo="${esc(b.benutzer_id)}"><b>${esc(b.name)}</b><span class="pill ${b.status === 'aktiv' ? 's' : b.status === 'eingeladen' ? 'q' : 'st'}">${esc(rolleAnzeige(b))}</span></button>
+          ${
+            offen
+              ? `${GRUPPEN_L().length ? `<div class="field"><select data-ug aria-label="${GRUPPE}">${optionen((b.gruppe_id ? [] : [['', 'ohne ' + GRUPPE]]).concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), b.gruppe_id || '')}</select></div>` : ''}
+            <div class="acts">${b.status === 'aktiv' ? '<input class="pin-in num" id="np" inputmode="numeric" maxlength="6" placeholder="neue PIN" aria-label="neue PIN"><button class="mini-btn" data-pin>PIN setzen</button>' : ''}<button class="mini-btn" data-umb>Umbenennen</button></div>
+            ${b.produkte.length ? `<span class="muted">Produkte: ${esc(b.produkte.join(', '))}</span>` : ''}
+            ${
+              ich
+                ? ''
+                : `<div class="acts">${
+                    ui.confirm === 'del'
+                      ? `<span>${b.loeschbar ? 'Endgültig löschen?' : 'Entfernen? Umsätze bleiben erhalten.'}</span><button class="btn danger sm" data-del>Ja</button><button class="btn ghost sm" data-nein>Nein</button>`
+                      : `<button class="mini-btn danger-t" data-ask="del">${b.loeschbar ? 'Löschen' : 'Entfernen'}</button>`
+                  }</div>`
+            }`
+              : ''
+          }</div>`;
+          })
+          .join('') || listeLeer('Niemand gefunden')
+    ),
+  bind: root => {
+    bindPersonenFilter(root);
     const person = () => L.personen.benutzer.find(x => x.benutzer_id === ui.offen);
     const aendern = p => {
-      const b = person();
       aktion('benutzer_aendern', Object.assign({ ziel_id: ui.offen }, p));
-      if (p.rolle) b.rolle = p.rolle;
-      if (p.status) b.status = p.status;
       render();
       toast('Gespeichert');
     };
-    root.querySelectorAll('[data-ur]').forEach(b => b.addEventListener('click', () => aendern({ rolle: b.dataset.ur })));
     const ug = root.querySelector('[data-ug]');
     if (ug)
       ug.addEventListener('change', () => {
@@ -1268,7 +1356,6 @@ P.personen = {
         person().gruppe_id = ug.value;
         aendern({ gruppe_id: ug.value });
       });
-    root.querySelectorAll('[data-us]').forEach(b => b.addEventListener('click', () => aendern({ status: b.dataset.us })));
     const pin = root.querySelector('[data-pin]');
     if (pin)
       pin.addEventListener('click', () => {
@@ -1282,45 +1369,26 @@ P.personen = {
         ui.umb = { id: ui.offen, name: person().name };
         go('umbenennen');
       });
-    const pr = root.querySelector('[data-prod]');
-    if (pr)
-      pr.addEventListener('click', () => {
-        ui.prodOffen = ui.prodOffen === ui.offen ? null : ui.offen;
-        render();
-      });
-    const df = root.querySelector('[data-delfrage]');
-    if (df)
-      df.addEventListener('click', () => {
-        ui.confirm = 'del';
-        render();
-      });
-    const nn = root.querySelector('[data-nein]');
-    if (nn)
-      nn.addEventListener('click', () => {
-        ui.confirm = null;
-        render();
-      });
-    const del = root.querySelector('[data-del]');
-    if (del)
-      del.addEventListener('click', () =>
-        tue(del, async () => {
-          const r = await call({ aktion: 'benutzer_loeschen', ziel_id: ui.offen }, true);
-          if (r.ok) {
-            L.personen.benutzer = L.personen.benutzer.filter(x => x.benutzer_id !== ui.offen);
-            ui.offen = null;
-            ui.confirm = null;
-            render();
-            toast(r.geloescht ? 'Gelöscht' : 'Entfernt');
-          }
-        })
-      );
+    bindConfirm(
+      root,
+      () =>
+        call({ aktion: 'benutzer_loeschen', ziel_id: ui.offen }, true).then(r => {
+          if (!r.ok) return;
+          L.personen.benutzer = L.personen.benutzer.filter(x => x.benutzer_id !== ui.offen);
+          ui.offen = null;
+          ui.confirm = null;
+          render();
+          toast(r.geloescht ? 'Gelöscht' : 'Entfernt');
+        }),
+      'del'
+    );
   }
 };
 
 /* ---------- Rückmeldungen ---------- */
 P.rueckmeldungen = {
   key: 'rueckmeldungen',
-  titel: 'Rückmeldungen',
+  titel: 'Rückmeldungen verwalten',
   open: () => {
     ui.rmBild = ui.rmBild || {};
     ui.rmFilter = ui.rmFilter || 'neu';
@@ -1349,7 +1417,7 @@ P.rueckmeldungen = {
     <div class="hd"><b>${esc(r.typ)} · ${esc(r.name)}</b><span class="muted">${fmtTime(r.zeit)}</span></div>
     <span class="vorz">${esc(r.text)}</span>${r.stand ? `<span class="muted">${esc(r.stand)}</span>` : ''}
     ${r.bild ? (ui.rmBild[r.rm_id] ? `<button class="zoom" data-zoom="${esc(ui.rmBild[r.rm_id])}"><img class="rmfoto" src="${ui.rmBild[r.rm_id]}" alt="Foto"></button>` : `<button class="mini-btn" style="align-self:flex-start;margin:0" data-rmb="${esc(r.rm_id)}">Foto zeigen</button>`) : ''}
-    ${r.eigen && rang() < 4 ? '' : `<div class="seg">${['neu', 'in Arbeit', 'erledigt'].map(s => `<button data-rs="${esc(r.rm_id)}|${s}" aria-pressed="${r.status === s}">${s}</button>`).join('')}</div>`}</div>`
+    ${r.eigen && !kann('admin') ? '' : `<div class="seg">${['neu', 'in Arbeit', 'erledigt'].map(s => `<button data-rs="${esc(r.rm_id)}|${s}" aria-pressed="${r.status === s}">${s}</button>`).join('')}</div>`}</div>`
             )
             .join('')
         : listeLeer('Keine');
@@ -1432,7 +1500,8 @@ P.einstellungen = {
         <div class="field"><label for="es-a">Abgleich alle … Sekunden</label><input id="es-a" type="number" min="20" max="600" value="${esc(e.abgleich_sekunden)}"></div></div>
       <h3 class="sub">Werkzeuge</h3>
       <div class="menu"><button class="item" data-go="kategorien"><span class="ic">${I.list}</span><span>Kategorien</span></button>
-        <button class="item" data-go="esaufgaben"><span class="ic">${I.cal}</span><span>Aufgaben im Personalplan</span></button><button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
+        <button class="item" data-go="personenadmin"><span class="ic">${I.users}</span><span>Personen verwalten</span></button>
+<button class="item" data-go="log"><span class="ic">${I.clock}</span><span>Änderungslog</span></button>
         <button class="item" data-go="lasttest"><span class="ic">${I.chart}</span><span>Lasttest</span></button><button class="item" data-go="saison"><span class="ic">${I.box}</span><span>Saison abschließen</span></button></div>`;
   },
   leiste: () => (ui.es ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
@@ -1540,91 +1609,9 @@ function esLaden(x) {
     scheine: String(x.schnellbetraege || '0,5;1;2;5;10;20;50')
       .split(';')
       .map(v => Math.round(parseFloat(v.replace(',', '.')) * 100) / 100)
-      .filter(n => n > 0),
-    aufgaben: String(x.aufgaben || '')
-      .split(/[;,]/)
-      .map(a => a.trim())
-      .filter(a => a && a !== 'Standleitung')
+      .filter(n => n > 0)
   };
 }
-
-/* ---------- Aufgaben im Personalplan (Admin) ---------- */
-P.esaufgaben = {
-  form: true,
-  eltern: 'einstellungen',
-  key: 'einstellungen',
-  titel: 'Aufgaben im Personalplan',
-  open: () => {
-    ui.auf = null;
-    const f = x => {
-      ui.auf = String(x.aufgaben || '')
-        .split(/[;,]/)
-        .map(a => a.trim())
-        .filter(a => a && a !== 'Standleitung');
-    };
-    if (L.einstellungen && L.einstellungen.ok) f(L.einstellungen.einstellungen);
-    laden('einstellungen', { aktion: 'einstellungen_admin' }).then(r => {
-      if (r.ok && !ui.auf) {
-        f(r.einstellungen);
-        render();
-      }
-    });
-  },
-  body: () =>
-    !ui.auf
-      ? ladeHtml
-      : `<div class="vrow fest"><input value="Standleitung" disabled aria-label="Standleitung"><span></span><span></span></div>
-    ${ui.auf.map((a, i) => `<div class="vrow aufg"><input data-ax="${i}" value="${esc(a)}" aria-label="Aufgabe ${i + 1}"><button class="mini-btn" data-auf="${i}" aria-label="nach oben" ${i ? '' : 'disabled'}>↑</button><button class="del" data-adel="${i}" aria-label="entfernen">${I.trash}</button></div>`).join('')}
-    <button class="mini-btn" style="margin:0;align-self:flex-start" data-aadd>+ Aufgabe</button>`,
-  leiste: () => (ui.auf ? '<button class="btn wide" data-spe>Speichern</button>' : ''),
-  bind: root => {
-    const e = ui.auf;
-    if (!e) return;
-    const erfassen = () => {
-      const l = [...root.querySelectorAll('[data-ax]')].map(x => x.value.trim());
-      e.length = 0;
-      e.push(...l);
-    };
-    root.querySelectorAll('[data-adel]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        e.splice(+b.dataset.adel, 1);
-        render();
-      })
-    );
-    root.querySelectorAll('[data-auf]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        const i = +b.dataset.auf;
-        [e[i - 1], e[i]] = [e[i], e[i - 1]];
-        render();
-      })
-    );
-    root.querySelector('[data-aadd]').addEventListener('click', () => {
-      erfassen();
-      e.push('');
-      render();
-      const l = app.querySelectorAll('[data-ax]');
-      l[l.length - 1].focus();
-    });
-    const b = root.querySelector('[data-spe]');
-    b.addEventListener('click', () =>
-      tue(b, async () => {
-        erfassen();
-        const auf = ['Standleitung']
-          .concat(e.map(a => a.replace(/[;,]/g, ' ').trim()).filter(a => a && a !== 'Standleitung' && a !== EGAL))
-          .join(';');
-        const r = await call({ aktion: 'einstellungen_speichern', einstellungen: { aufgaben: auf } }, true);
-        if (r.ok) {
-          if (L.einstellungen && L.einstellungen.einstellungen) L.einstellungen.einstellungen.aufgaben = auf;
-          toast('Gespeichert');
-          gespeichert();
-          sync();
-        }
-      })
-    );
-  }
-};
 
 /* ---------- Änderungslog (Admin) ---------- */
 const LOG_KAT = ['Personen', 'Preise', 'Produkte', 'Stände', 'Märkte', 'Storno', 'Verantwortung'];
@@ -1677,7 +1664,7 @@ OV.umbenennen = {
           teile = [
             z.schichten && z.schichten + (z.schichten === 1 ? ' Schicht zur Bestätigung' : ' Schichten zur Bestätigung'),
             z.produkte && z.produkte + (z.produkte === 1 ? ' Produkt' : ' Produkte'),
-            z.punkte && z.punkte + ' Checklisten-Punkte'
+            z.punkte && z.punkte + ' Aufgaben'
           ].filter(Boolean);
         ui.overlay = null;
         render();
@@ -1690,30 +1677,16 @@ OV.umbenennen = {
 
 /* ---------- Rechteübersicht ---------- */
 OV.rechte = {
-  titel: () => 'Rechte',
-  body: () => {
-    const z = [
-      ['Kassieren, eigene Bons', 1],
-      ['Ausverkauft melden', 1],
-      ['Schichten eintragen', 1],
-      ['Rückmeldung senden', 1],
-      ['Personal planen, Codes, Einladen', 2],
-      ['Bons des Stands verwalten', 2],
-      ['Stand einrichten, Preise', 2, '★'],
-      ['Nachricht an eigene Leute', 2, '★'],
-      ['Umsatz sehen', 3],
-      ['Märkte & Stände anlegen', 3],
-      ['Servicemodus, Produkte', 3],
-      ['Rollen bis Standleitung', 3],
-      ['Alle Rollen, Stämme', 4],
-      ['Einstellungen, Kategorien', 4],
-      ['Änderungslog', 4],
-      ['Nachricht an alle', 4]
-    ];
-    return `<table class="rechte"><thead><tr><th></th>${['Helfer', 'Stand-L.', 'Markt-L.', 'Admin'].map(r => `<th>${r}</th>`).join('')}</tr></thead>
-      <tbody>${z.map(([t, ab, st]) => `<tr><td>${esc(t)}</td>${[1, 2, 3, 4].map(r => `<td>${r >= ab ? (st && r === ab ? st : '✓') : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      <p class="muted" style="margin:8px 0 0">★ nur als Verantwortliche</p>`;
-  },
+  titel: () => 'Rollen',
+  body: () => `<table class="rechte"><thead><tr><th></th>${ROLLEN.map(r => `<th>${r.replace('leitung', '-L.')}</th>`).join('')}</tr></thead>
+      <tbody>${RECHTE.map(
+        ([k, t, st]) =>
+          `<tr><td>${esc(t)}</td>${ROLLEN.map(r => {
+            const w = VORLAGEN[r][k];
+            return `<td>${!w ? '' : st ? esc((st.find(x => x[0] === w) || [])[1] || '') : '✓'}</td>`;
+          }).join('')}</tr>`
+      ).join('')}</tbody></table>
+      <p class="muted" style="margin:8px 0 0">Stand und Markt einzeln: als Verantwortliche</p>`,
   footer: () => '<button class="btn wide" data-close>Schließen</button>'
 };
 
@@ -1869,10 +1842,10 @@ P.saison = {
   }
 };
 
-/* Marktleitung: häufig gebrauchte Listen im Hintergrund vorladen */
+/* Mit Rechten für Märkte oder Produkte: häufig gebrauchte Listen im Hintergrund vorladen */
 setTimeout(function vorladen() {
-  if (S.user && D && rang() >= 3) {
-    if (!L.struktur) strukturLaden();
-    if (!L.produkte) produkteLaden();
+  if (S.user && D && (R().markt || R().stand || R().produkte === 'verwalten')) {
+    if (!L.struktur && (R().markt || R().stand)) strukturLaden();
+    if (!L.produkte && R().produkte) produkteLaden();
   } else setTimeout(vorladen, 4000);
 }, 2500);

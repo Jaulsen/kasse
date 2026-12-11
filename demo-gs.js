@@ -2,19 +2,52 @@
 window.__GS = (function () {
 /**
  * Weihnachtsmarkt-Kasse – Google-Schnittstelle
- * Version 2.8 · 2026-12-01
+ * Version 3.0 (Vorschau) · Rechte statt Rollen
  *
  * Gehört in das Apps-Script-Projekt am Google Sheet (Erweiterungen › Apps Script).
  * Fehlende Tabs und Spalten legt die Schnittstelle selbst an; ein Sheet aus
  * Version 1.x wird beim ersten Aufruf automatisch umgestellt (Märkte › Stände).
  */
 
-const VERSION = '2.8';
+const VERSION = '3.0';
 const TZ = 'Europe/Berlin';
 const MAX_DATEI_BYTES = 350000;
 const PUFFER_MIN = 30;
 const RANG = { Helfer: 1, Standleitung: 2, Marktleitung: 3, Admin: 4 };
-const EGAL = 'Egal';
+/* Rechte: Rollen sind nur Vorlagen; „Anpassen“ speichert die einzelnen Rechte in der Spalte rechte.
+   stand: 'alle' = alle Stände (einzelne über Verantwortliche) · markt: 'neu' = Märkte anlegen, 'alle' = alle Märkte
+   produkte: 'vorschlagen' | 'verwalten' */
+const RECHTE_JA = ['kassieren', 'plan', 'bons', 'nachrichten', 'einladen', 'vergeben', 'auswertung', 'admin'];
+const RECHTE_STUFEN = { stand: ['', 'alle'], markt: ['', 'neu', 'alle'], produkte: ['', 'vorschlagen', 'verwalten'] };
+const VORLAGEN = {
+  Helfer: { kassieren: true },
+  Standleitung: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, produkte: 'vorschlagen' },
+  Marktleitung: {
+    kassieren: true,
+    plan: true,
+    bons: true,
+    nachrichten: true,
+    einladen: true,
+    vergeben: true,
+    auswertung: true,
+    produkte: 'verwalten',
+    stand: 'alle',
+    markt: 'neu'
+  },
+  Admin: {
+    kassieren: true,
+    plan: true,
+    bons: true,
+    nachrichten: true,
+    einladen: true,
+    vergeben: true,
+    auswertung: true,
+    admin: true,
+    produkte: 'verwalten',
+    stand: 'alle',
+    markt: 'alle'
+  }
+};
 
 const TABS = {
   Einstellungen: ['schluessel', 'wert', 'erklaerung'],
@@ -43,8 +76,8 @@ const TABS = {
     'suchbegriffe',
     'offen_preis'
   ],
-  Märkte: ['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'archiviert', 'notiz', 'gruppe_id'],
-  Stände: ['stand_id', 'markt_id', 'name', 'kategorien', 'standzeiten', 'archiviert', 'notiz'],
+  Märkte: ['markt_id', 'name', 'ort', 'datum_von', 'datum_bis', 'marktzeiten', 'archiviert', 'notiz', 'gruppe_id'],
+  Stände: ['stand_id', 'markt_id', 'name', 'kategorien', 'archiviert', 'notiz'],
   Zuständigkeiten: ['art', 'ref_id', 'benutzer_id', 'verantwortlich', 'erstellt_von', 'erstellt_am'],
   Preise: ['markt_id', 'produkt_id', 'preis', 'geaendert_von', 'geaendert_am'],
   Benutzer: [
@@ -61,37 +94,12 @@ const TABS = {
     'entfernt',
     'gruppe_id',
     'geraet_alt',
-    'geraet_seit'
+    'geraet_seit',
+    'rechte'
   ],
-  Einladungen: ['token', 'name', 'erstellt_von', 'erstellt_am', 'gueltig_bis', 'eingeloest_von', 'gruppe_id'],
-  Schichten: [
-    'schicht_id',
-    'stand_id',
-    'datum',
-    'von',
-    'bis',
-    'aufgabe',
-    'benutzer_id',
-    'platzhalter',
-    'status',
-    'erstellt_von',
-    'ersetzt',
-    'anfrage',
-    'loeschen'
-  ],
+  Einladungen: ['token', 'name', 'erstellt_von', 'erstellt_am', 'gueltig_bis', 'eingeloest_von', 'gruppe_id', 'benutzer_id'],
+  Schichten: ['schicht_id', 'markt_id', 'stand_id', 'datum', 'ganz', 'von', 'bis', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
   Verfügbarkeit: ['stand_id', 'produkt_id', 'status', 'geaendert_von', 'geaendert_am', 'geprueft'],
-  Zugangscodes: [
-    'code',
-    'stand_id',
-    'datum',
-    'erstellt_von',
-    'erstellt_am',
-    'eingeloest_von',
-    'geraet_id',
-    'eingeloest_am',
-    'entzogen_am',
-    'entzogen_von'
-  ],
   Verkäufe: [
     'bon_id',
     'zeit',
@@ -108,7 +116,9 @@ const TABS = {
     'hinweis',
     'bestaetigt_von',
     'bestaetigt_am',
-    'korrektur_von'
+    'korrektur_von',
+    'storniert_von',
+    'storniert_am'
   ],
   Positionen: [
     'bon_id',
@@ -144,10 +154,8 @@ const NUR_LESEN = [
   'stammdaten',
   'dateien',
   'einladung_info',
-  'personal',
   'auswertung',
   'hinweise',
-  'plan',
   'benutzer_liste',
   'produkte_admin',
   'struktur',
@@ -185,14 +193,9 @@ const AKTIONEN = {
   stammdaten: stammdaten_,
   dateien: dateien_,
   sync: sync_,
-  code_erzeugen: codeErzeugen_,
-  code_einloesen: codeEinloesen_,
-  zugang_entziehen: zugangEntziehen_,
-  personal: personal_,
   auswertung: auswertung_,
   hinweise: hinweise_,
   hinweis_aktion: hinweisAktion_,
-  plan: plan_,
   schicht_speichern: schichtSpeichern_,
   schicht_loeschen: schichtLoeschen_,
   einladung_erstellen: einladungErstellen_,
@@ -205,7 +208,6 @@ const AKTIONEN = {
   struktur: struktur_,
   markt_speichern: marktSpeichern_,
   stand_speichern: standSpeichern_,
-  zustaendigkeit: zustaendigkeit_,
   einstellungen_admin: einstellungenAdmin_,
   einstellungen_speichern: einstellungenSpeichern_,
   rueckmeldungen_liste: rueckmeldungenListe_,
@@ -225,7 +227,6 @@ const AKTIONEN = {
   gruppe_speichern: gruppeSpeichern_,
   gruppe_loeschen: gruppeLoeschen_,
   gruppe_waehlen: gruppeWaehlen_,
-  plan_kopieren: planKopieren_,
   rm_bild: rmBild_,
   lasttest: lasttest_,
   saison_abschliessen: saisonAbschliessen_,
@@ -236,15 +237,7 @@ const AKTIONEN = {
 };
 
 /* Direkte Aufrufe, die nach einer Zeitüberschreitung nicht doppelt ausgeführt werden dürfen */
-const EINMALIG = [
-  'code_erzeugen',
-  'einladung_erstellen',
-  'nachricht_senden',
-  'produkt_speichern',
-  'stand_speichern',
-  'markt_speichern',
-  'benutzer_umbenennen'
-];
+const EINMALIG = ['einladung_erstellen', 'nachricht_senden', 'produkt_speichern', 'stand_speichern', 'markt_speichern', 'benutzer_umbenennen'];
 function verarbeite_(p) {
   geschrieben_ = false;
   persoenlich_ = {};
@@ -266,7 +259,7 @@ function verarbeite_(p) {
         produktDateien_(p);
       } // Drive vor der Sperre
       if (p.aktion === 'nachricht_senden') {
-        auth_(p, 2);
+        auth_(p);
         nachrichtFoto_(p);
       }
       r = sperre_(function () {
@@ -392,6 +385,7 @@ function neuerDatenstand_() {
 }
 function merke_(t) {
   if (OHNE_DATENSTAND.indexOf(t.name) < 0) geschrieben_ = true;
+  if (t.name === 'Märkte' || t.name === 'Stände') delete cache_.marktzeiten;
 }
 
 function antwort_(obj) {
@@ -600,10 +594,6 @@ function uhr_(v) {
 const heute_ = function () {
   return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
 };
-const jetztMin_ = function () {
-  const s = Utilities.formatDate(new Date(), TZ, 'HH:mm').split(':');
-  return Number(s[0]) * 60 + Number(s[1]);
-};
 const minuten_ = function (hhmm) {
   const s = txt_(hhmm).split(':');
   return Number(s[0]) * 60 + Number(s[1] || 0);
@@ -772,14 +762,6 @@ function ordnerSicherstellen_(schluessel, name) {
   einstellungSetzen_(schluessel, neu);
   return neu;
 }
-function aufgaben_() {
-  const a = txt_(einstellungen_().aufgaben || 'Kasse;Waffeln;Punsch;Fritteuse')
-    .split(/[;,]/)
-    .map(txt_)
-    .filter(String);
-  if (a.indexOf('Standleitung') < 0) a.unshift('Standleitung');
-  return a;
-}
 
 function benutzer_(id) {
   if (!id) return null;
@@ -792,18 +774,61 @@ function benutzer_(id) {
 const rolle_ = function (b) {
   return b ? (RANG[txt_(b.rolle)] ? txt_(b.rolle) : 'Helfer') : '';
 };
-const rang_ = function (b) {
-  return b ? RANG[rolle_(b)] : 0;
-};
 const status_ = function (b) {
   const a = txt_(b.aktiv).toUpperCase();
-  return a === 'WARTET' ? 'wartet' : a === 'NEIN' ? 'gesperrt' : 'aktiv';
+  return a === 'EINGELADEN' ? 'eingeladen' : a === 'NEIN' ? 'gesperrt' : 'aktiv';
 };
+function rechteNorm_(r) {
+  const o = {};
+  r = r || {};
+  RECHTE_JA.forEach(function (k) {
+    if (r[k] === true) o[k] = true;
+  });
+  Object.keys(RECHTE_STUFEN).forEach(function (k) {
+    if (r[k] && RECHTE_STUFEN[k].indexOf(r[k]) > 0) o[k] = r[k];
+  });
+  return o;
+}
+/* Wirksame Rechte: eigene Anpassung, sonst die Vorlage der Rolle */
+function rechte_(b) {
+  if (!b) return {};
+  const t = txt_(b.rechte);
+  if (t) {
+    try {
+      return rechteNorm_(JSON.parse(t));
+    } catch (err) {}
+  }
+  return rechteNorm_(VORLAGEN[rolle_(b)]);
+}
+const kann_ = function (b, k) {
+  return !!rechte_(b)[k];
+};
+const admin_ = function (b) {
+  return kann_(b, 'admin');
+};
+/* a enthält höchstens die Rechte von b */
+function rechteTeilmenge_(a, b) {
+  return (
+    RECHTE_JA.every(function (k) {
+      return !a[k] || b[k];
+    }) &&
+    Object.keys(RECHTE_STUFEN).every(function (k) {
+      const st = RECHTE_STUFEN[k];
+      return st.indexOf(a[k] || '') <= st.indexOf(b[k] || '');
+    })
+  );
+}
+function rechteGleich_(a, b) {
+  return rechteTeilmenge_(a, b) && rechteTeilmenge_(b, a);
+}
 function benutzerInfo_(z) {
+  const r = rechte_(z);
   return {
     benutzer_id: txt_(z.benutzer_id),
     name: name_(z.name),
     rolle: rolle_(z),
+    rechte: r,
+    angepasst: !rechteGleich_(r, rechteNorm_(VORLAGEN[rolle_(z)])),
     status: status_(z),
     aktiv: status_(z) === 'aktiv',
     geraet_id: txt_(z.geraet_id),
@@ -819,12 +844,12 @@ function pinHash_(id, pin) {
 }
 
 /* angemeldete, freigegebene Person auf ihrem Gerät (Geräte-ID ist Pflicht) */
-function auth_(p, minRang) {
+function auth_(p, recht) {
   const b = benutzer_(p.benutzer_id);
   if (!b) throw new Error('NICHT_ANGEMELDET');
   if (txt_(b.geraet_id) && txt_(b.geraet_id) !== txt_(p.geraet_id)) throw new Error('NICHT_ANGEMELDET');
-  if (status_(b) !== 'aktiv') throw new Error(status_(b) === 'wartet' ? 'Konto wartet auf Freigabe.' : 'Zugang gesperrt.');
-  if (minRang && rang_(b) < minRang) throw new Error('Keine Berechtigung.');
+  if (status_(b) !== 'aktiv') throw new Error('Zugang gesperrt.');
+  if (recht && !kann_(b, recht)) throw new Error('Keine Berechtigung.');
   return b;
 }
 /* Eintrag aus der Warteschlange eines Geräts: gehört er zur Person auf diesem Gerät?
@@ -854,12 +879,6 @@ function markt_(id) {
     })[0] || null
   );
 }
-function zustaendig_(b, art, ref) {
-  const id = txt_(b.benutzer_id);
-  return tab_('Zuständigkeiten').zeilen.some(function (z) {
-    return txt_(z.art) === art && txt_(z.ref_id) === txt_(ref) && txt_(z.benutzer_id) === id;
-  });
-}
 /* Gruppierungen (Stämme): Märkte gehören einer Gruppe; ohne Gruppe sehen sie alle */
 function gruppeMarkt_(marktId) {
   const m = markt_(marktId);
@@ -870,10 +889,10 @@ function gruppeStand_(standId) {
   return s ? gruppeMarkt_(s.markt_id) : '';
 }
 function gleicheGruppe_(b, gruppeId) {
-  return !txt_(gruppeId) || rang_(b) >= 4 || txt_(b.gruppe_id) === txt_(gruppeId);
+  return !txt_(gruppeId) || admin_(b) || txt_(b.gruppe_id) === txt_(gruppeId);
 }
 function personSichtbar_(b, z) {
-  return rang_(b) >= 4 || !txt_(z.gruppe_id) || !txt_(b.gruppe_id) || txt_(z.gruppe_id) === txt_(b.gruppe_id);
+  return admin_(b) || !txt_(z.gruppe_id) || !txt_(b.gruppe_id) || txt_(z.gruppe_id) === txt_(b.gruppe_id);
 }
 function gruppen_() {
   return tab_('Gruppen')
@@ -888,8 +907,11 @@ function gruppen_() {
     });
 }
 
+/* Markt sehen und auswerten: alle Märkte der Gruppe oder als Verantwortliche */
 function marktRecht_(b, marktId) {
-  return rang_(b) >= 3 && gleicheGruppe_(b, gruppeMarkt_(marktId));
+  return (
+    gleicheGruppe_(b, gruppeMarkt_(marktId)) && (rechte_(b).markt === 'alle' || rechte_(b).stand === 'alle' || verantwortlich_(b, 'markt', marktId))
+  );
 }
 function verantwortliche_(art, ref) {
   return tab_('Zuständigkeiten')
@@ -903,12 +925,17 @@ function verantwortliche_(art, ref) {
 const verantwortlich_ = function (b, art, ref) {
   return verantwortliche_(art, ref).indexOf(txt_(b.benutzer_id)) >= 0;
 };
-/* Ändern: Verantwortliche und höhere Rollen; andere Leitungen schlagen vor */
+/* Stand/Markt einrichten: Recht für alle, sonst als Verantwortliche; andere Leitungen schlagen vor */
 function standAendern_(b, standId) {
-  return (rang_(b) >= 3 && gleicheGruppe_(b, gruppeStand_(standId))) || verantwortlich_(b, 'stand', standId);
+  const s = stand_(standId);
+  return (
+    (rechte_(b).stand === 'alle' && gleicheGruppe_(b, gruppeStand_(standId))) ||
+    verantwortlich_(b, 'stand', standId) ||
+    (!!s && marktAendern_(b, s.markt_id))
+  );
 }
 function marktAendern_(b, marktId) {
-  return rang_(b) >= 4 || (rang_(b) >= 3 && verantwortlich_(b, 'markt', marktId));
+  return (rechte_(b).markt === 'alle' && gleicheGruppe_(b, gruppeMarkt_(marktId))) || verantwortlich_(b, 'markt', marktId);
 }
 /* Für Hinweise: Stände, um die sich jemand selbst kümmert */
 function eigeneStaende_(b) {
@@ -916,41 +943,31 @@ function eigeneStaende_(b) {
     id = txt_(b.benutzer_id);
   const maerkte = {};
   tab_('Zuständigkeiten').zeilen.forEach(function (z) {
-    if (txt_(z.benutzer_id) !== id) return;
+    if (txt_(z.benutzer_id) !== id || !ja_(z.verantwortlich)) return;
     if (txt_(z.art) === 'stand') out[txt_(z.ref_id)] = true;
     else maerkte[txt_(z.ref_id)] = true;
   });
   tab_('Stände').zeilen.forEach(function (s) {
-    if (maerkte[txt_(s.markt_id)] || (rang_(b) >= 2 && standleitungHeute_(b, s.stand_id))) out[txt_(s.stand_id)] = true;
+    if (maerkte[txt_(s.markt_id)]) out[txt_(s.stand_id)] = true;
   });
   return out;
 }
 
-function standRecht_(b, standId) {
-  if (rang_(b) >= 4) return true;
-  if (rang_(b) >= 3) return !!stand_(standId) && gleicheGruppe_(b, gruppeStand_(standId));
-  return rang_(b) >= 2 && (zustaendig_(b, 'stand', standId) || standleitungHeute_(b, standId));
+/* Irgendein Leitungs- oder Einrichtungsrecht (für Vorlagen und Personenliste) */
+function leitungIrgendwo_(b) {
+  const r = rechte_(b);
+  return !!(r.plan || r.bons || r.stand || r.markt || r.admin);
 }
-/* Wer heute eine Schicht „Standleitung“ am Stand hat, leitet den Stand den ganzen Tag (ohne „Stand einrichten“) */
-function standleitungHeute_(b, standId) {
-  const id = txt_(b.benutzer_id),
-    h = heute_();
-  return tab_('Schichten').zeilen.some(function (z) {
-    return (
-      txt_(z.benutzer_id) === id &&
-      txt_(z.stand_id) === txt_(standId) &&
-      tag_(z.datum) === h &&
-      txt_(z.aufgabe) === 'Standleitung' &&
-      txt_(z.status) === 'geplant'
-    );
-  });
+function standRecht_(b, standId, recht) {
+  const r = rechte_(b);
+  if (recht ? !r[recht] : !(r.plan || r.bons)) return false;
+  return standAendern_(b, standId);
+}
+function standPruefen_(b, standId, recht) {
+  if (!standRecht_(b, standId, recht)) throw new Error('Keine Berechtigung für diesen Stand.');
 }
 
-function standPruefen_(b, standId) {
-  if (!standRecht_(b, standId)) throw new Error('Keine Berechtigung für diesen Stand.');
-}
-
-function standzeiten_(text) {
+function zeitenLesen_(text) {
   return txt_(text)
     .split(/[;\n]/)
     .map(txt_)
@@ -964,70 +981,150 @@ function standzeiten_(text) {
       return a.datum + a.von < b.datum + b.von ? -1 : 1;
     });
 }
-function innerhalbStandzeit_(stand, zeit) {
+/* Zeiten gelten für den ganzen Markt, je Markttag. Ohne eigene Zeiten (vor 3.0): Spanne der früheren Standzeiten, sonst wie der Vortag bzw. 10–20 Uhr */
+function marktzeiten_(m) {
+  if (!m) return [];
+  const id = txt_(m.markt_id),
+    memo = (cache_.marktzeiten = cache_.marktzeiten || {});
+  if (memo[id]) return memo[id];
+  const t = {};
+  const merken = function (x) {
+    const y = (t[x.datum] = t[x.datum] || { datum: x.datum, von: x.von, bis: x.bis });
+    if (x.von < y.von) y.von = x.von;
+    if (x.bis > y.bis) y.bis = x.bis;
+  };
+  const eigene = zeitenLesen_(m.marktzeiten);
+  if (eigene.length) eigene.forEach(merken);
+  else
+    tab_('Stände')
+      .zeilen.filter(function (s) {
+        return txt_(s.markt_id) === id && !ja_(s.archiviert);
+      })
+      .forEach(function (s) {
+        zeitenLesen_(s.standzeiten).forEach(merken);
+      });
+  let vor = { von: '10:00', bis: '20:00' };
+  return (memo[id] = marktTage_(m).map(function (d) {
+    vor = t[d] || { datum: d, von: vor.von, bis: vor.bis };
+    return vor;
+  }));
+}
+function marktTage_(m) {
+  const tage = [],
+    a = tag_(m.datum_von),
+    e = tag_(m.datum_bis) || a;
+  if (a) for (let d = a; d <= e && tage.length < 31; d = plusTage_(d, 1)) tage.push(d);
+  return tage;
+}
+const standzeiten_ = function (stand) {
+  return stand ? marktzeiten_(markt_(stand.markt_id)) : [];
+};
+function innerhalbMarktzeit_(stand, zeit) {
   const d = zeit instanceof Date ? zeit : new Date(zeit);
   const tag = tag_(d),
     min = minuten_(Utilities.formatDate(d, TZ, 'HH:mm'));
-  return standzeiten_(stand && stand.standzeiten).some(function (z) {
+  return standzeiten_(stand).some(function (z) {
     return z.datum === tag && min >= minuten_(z.von) - PUFFER_MIN && min <= minuten_(z.bis) + PUFFER_MIN;
   });
 }
-function schichtAktiv_(benutzerId, standId, zeit) {
-  const d = zeit instanceof Date ? zeit : new Date(zeit);
-  const tag = tag_(d),
-    min = minuten_(Utilities.formatDate(d, TZ, 'HH:mm'));
-  return tab_('Schichten').zeilen.some(function (z) {
-    return (
-      txt_(z.benutzer_id) === txt_(benutzerId) &&
-      txt_(z.stand_id) === txt_(standId) &&
-      txt_(z.status) === 'geplant' &&
-      tag_(z.datum) === tag &&
-      min >= minuten_(uhr_(z.von)) - PUFFER_MIN &&
-      min <= minuten_(uhr_(z.bis)) + PUFFER_MIN
-    );
-  });
-}
-const zugangGueltig_ = function (z, zeit) {
-  if (!txt_(z.eingeloest_am)) return false;
-  if (!txt_(z.entzogen_am)) return true;
-  return zeit ? new Date(zeit) < new Date(z.entzogen_am) : false;
+/* Schicht gehört zu einem Markt; der Stand ist optional (die Leitung ordnet zu). Abgelehnte aus 2.x zählen nicht. */
+const schichtGilt_ = function (z) {
+  return !!txt_(z.schicht_id) && txt_(z.status) !== 'abgelehnt';
 };
+function schichtMarkt_(z) {
+  if (txt_(z.markt_id)) return txt_(z.markt_id);
+  const s = stand_(z.stand_id);
+  return s ? txt_(s.markt_id) : '';
+}
+function staendeVon_(marktId) {
+  return tab_('Stände')
+    .zeilen.filter(function (s) {
+      return txt_(s.markt_id) === txt_(marktId);
+    })
+    .map(function (s) {
+      return txt_(s.stand_id);
+    });
+}
+/* Kassieren: wer an dem Tag eingeteilt ist, darf den ganzen Tag kassieren – am zugeordneten Stand, ohne Zuordnung an allen Ständen des Markts */
+function eingeteiltAm_(benutzerId, tag) {
+  const out = {};
+  tab_('Schichten').zeilen.forEach(function (z) {
+    if (!schichtGilt_(z) || txt_(z.benutzer_id) !== txt_(benutzerId) || tag_(z.datum) !== tag) return;
+    (txt_(z.stand_id) ? [txt_(z.stand_id)] : staendeVon_(schichtMarkt_(z))).forEach(function (sid) {
+      out[sid] = true;
+    });
+  });
+  return out;
+}
 
 /* ===================================================================
    Einladung, Registrierung, Anmeldung
    =================================================================== */
+/* Rolle und Rechte, die b vergeben darf: nur Rechte, die b selbst hat */
+function rechteVergeben_(b, rolle, rechte) {
+  rolle = RANG[txt_(rolle)] ? txt_(rolle) : 'Helfer';
+  const vorlage = rechteNorm_(VORLAGEN[rolle]);
+  const r = rechte ? rechteNorm_(rechte) : vorlage;
+  if ((rolle !== 'Helfer' || rechte) && !kann_(b, 'vergeben')) throw new Error('Keine Berechtigung.');
+  if (!rechteTeilmenge_(r, rechte_(b))) throw new Error('Nur Rechte vergeben, die du selbst hast.');
+  return { rolle: rolle, rechte: rechteGleich_(r, vorlage) ? '' : JSON.stringify(r) };
+}
+/* Einladen legt die Person gleich an (Status „eingeladen“); Rechte lassen sich vor der Registrierung bearbeiten.
+   Mit ziel_id: neuer Link für eine noch nicht registrierte Person */
 function einladungErstellen_(p) {
-  const b = auth_(p, 2);
-  const name = name_(p.name);
-  if (name.length < 2) throw new Error('Name fehlt.');
-  // Einladen nur in die eigene Gruppe; Admins wählen
-  const gruppe = rang_(b) >= 4 && txt_(p.gruppe_id) ? txt_(p.gruppe_id) : txt_(b.gruppe_id);
-  if (
-    gruppe &&
-    !gruppen_().some(function (g) {
-      return g.gruppe_id === gruppe;
-    })
-  )
-    throw new Error('Gruppe unbekannt.');
+  const b = auth_(p, 'einladen');
   return sperre_(function () {
-    if (
-      tab_('Benutzer').zeilen.some(function (x) {
-        return name_(x.name).toLowerCase() === name.toLowerCase();
-      })
-    )
-      throw new Error('Name gibt es schon.');
+    const t = tab_('Benutzer');
+    let z = null;
+    if (txt_(p.ziel_id)) {
+      z = benutzer_(p.ziel_id);
+      if (!z || status_(z) !== 'eingeladen' || !personSichtbar_(b, z)) throw new Error('Person nicht gefunden.');
+    } else {
+      const name = name_(p.name);
+      if (name.length < 2) throw new Error('Name fehlt.');
+      // Einladen nur in die eigene Gruppe; Admins wählen
+      const gruppe = admin_(b) && txt_(p.gruppe_id) ? txt_(p.gruppe_id) : txt_(b.gruppe_id);
+      if (
+        gruppe &&
+        !gruppen_().some(function (g) {
+          return g.gruppe_id === gruppe;
+        })
+      )
+        throw new Error('Gruppe unbekannt.');
+      if (
+        t.zeilen.some(function (x) {
+          return name_(x.name).toLowerCase() === name.toLowerCase();
+        })
+      )
+        throw new Error('Name gibt es schon.');
+      const rv = rechteVergeben_(b, p.rolle, p.rechte);
+      z = anhaengen_(t, [
+        {
+          benutzer_id: Utilities.getUuid(),
+          name: name,
+          rolle: rv.rolle,
+          rechte: rv.rechte,
+          aktiv: 'EINGELADEN',
+          pin_fehler: 0,
+          eingeladen_von: txt_(b.benutzer_id),
+          gruppe_id: gruppe
+        }
+      ])[0];
+      protokoll_('Personen', b, 'eingeladen: ' + name + ' (' + rv.rolle + (rv.rechte ? ', angepasst' : '') + ')');
+    }
     const token = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
     anhaengen_(tab_('Einladungen'), [
       {
         token: token,
-        name: name,
+        name: name_(z.name),
         erstellt_von: txt_(b.benutzer_id),
         erstellt_am: new Date(),
-        gueltig_bis: new Date(Date.now() + 24 * 3600000),
-        gruppe_id: gruppe
+        gueltig_bis: new Date(Date.now() + 7 * 24 * 3600000),
+        gruppe_id: txt_(z.gruppe_id),
+        benutzer_id: txt_(z.benutzer_id)
       }
     ]);
-    return { ok: true, token: token, name: name };
+    return { ok: true, token: token, name: name_(z.name), benutzer: benutzerInfo_(z) };
   });
 }
 function einladung_(token) {
@@ -1037,44 +1134,32 @@ function einladung_(token) {
   if (!z) return { fehler: 'Einladung ungültig.' };
   if (txt_(z.eingeloest_von)) return { fehler: 'Einladung schon benutzt.' };
   if (new Date(z.gueltig_bis) < new Date()) return { fehler: 'Einladung abgelaufen.' };
-  return { z: z };
+  const b = benutzer_(z.benutzer_id);
+  if (!b || status_(b) !== 'eingeladen') return { fehler: 'Einladung ungültig.' };
+  return { z: z, b: b };
 }
 function einladungInfo_(p) {
   const e = einladung_(p.token);
-  return e.fehler ? { ok: false, fehler: e.fehler } : { ok: true, name: name_(e.z.name) };
+  return e.fehler ? { ok: false, fehler: e.fehler } : { ok: true, name: name_(e.b.name) };
 }
+/* Registrieren: ohne Bestätigung sofort aktiv, mit den vorab vergebenen Rechten */
 function registrieren_(p) {
   const pin = txt_(p.pin);
   if (!/^\d{4,6}$/.test(pin)) return { ok: false, fehler: 'PIN: 4–6 Ziffern.' };
   return sperre_(function () {
     const e = einladung_(p.token);
     if (e.fehler) return { ok: false, fehler: e.fehler };
-    const t = tab_('Benutzer');
-    const name = name_(e.z.name);
-    if (
-      t.zeilen.some(function (x) {
-        return name_(x.name).toLowerCase() === name.toLowerCase();
-      })
-    )
-      return { ok: false, fehler: 'Name gibt es schon.' };
-    const id = Utilities.getUuid();
-    const neu = anhaengen_(t, [
-      {
-        benutzer_id: id,
-        name: name,
-        registriert_am: new Date(),
-        geraet_id: txt_(p.geraet_id),
-        rolle: 'Helfer',
-        aktiv: 'WARTET',
-        pin_hash: pinHash_(id, pin),
-        pin_fehler: 0,
-        eingeladen_von: txt_(e.z.erstellt_von),
-        gruppe_id: txt_(e.z.gruppe_id)
-      }
-    ])[0];
+    const t = tab_('Benutzer'),
+      z = e.b,
+      id = txt_(z.benutzer_id);
+    setzen_(t, z, 'registriert_am', new Date());
+    setzen_(t, z, 'geraet_id', txt_(p.geraet_id));
+    setzen_(t, z, 'pin_hash', pinHash_(id, pin));
+    setzen_(t, z, 'aktiv', 'JA');
     setzen_(tab_('Einladungen'), e.z, 'eingeloest_von', id);
-    platzhalterVerknuepfen_(id, name);
-    return { ok: true, benutzer: benutzerInfo_(neu) };
+    platzhalterVerknuepfen_(id, name_(z.name));
+    if (txt_(z.eingeladen_von)) nachricht_(txt_(z.eingeladen_von), 'Registriert: ' + name_(z.name), '', null);
+    return { ok: true, benutzer: benutzerInfo_(z) };
   });
 }
 function platzhalterVerknuepfen_(id, name) {
@@ -1082,14 +1167,9 @@ function platzhalterVerknuepfen_(id, name) {
     n = name.toLowerCase(),
     anz = { schichten: 0, produkte: 0, punkte: 0 };
   s.zeilen.forEach(function (z) {
-    if (
-      !txt_(z.benutzer_id) &&
-      name_(z.platzhalter).toLowerCase() === n &&
-      txt_(z.status) === 'geplant' &&
-      !ueberschneidung_(id, tag_(z.datum), uhr_(z.von), uhr_(z.bis), z.schicht_id)
-    ) {
+    if (!txt_(z.benutzer_id) && name_(z.platzhalter).toLowerCase() === n && !schichtKonflikt_(id, schichtMarkt_(z), tag_(z.datum), z)) {
       setzen_(s, z, 'benutzer_id', id);
-      setzen_(s, z, 'status', 'verknuepfung');
+      setzen_(s, z, 'platzhalter', '');
       anz.schichten++;
     }
   });
@@ -1113,7 +1193,7 @@ function platzhalterVerknuepfen_(id, name) {
 }
 /* Admin: Namen einer Person ändern; Platzhalter mit dem neuen Namen werden ihr zugeordnet */
 function benutzerUmbenennen_(p) {
-  const admin = auth_(p, 4);
+  const admin = auth_(p, 'admin');
   const name = name_(p.name);
   if (name.length < 2) throw new Error('Name zu kurz.');
   return sperre_(function () {
@@ -1146,9 +1226,13 @@ function anmelden_(p) {
   if (!/^\d{4,6}$/.test(pin)) return { ok: false, fehler: 'PIN: 4–6 Ziffern.' };
   return sperre_(function () {
     const t = tab_('Benutzer');
-    const treffer = t.zeilen.filter(function (x) {
+    const gleich = t.zeilen.filter(function (x) {
       return name_(x.name).toLowerCase() === name.toLowerCase();
     });
+    const treffer = gleich.filter(function (x) {
+      return status_(x) !== 'eingeladen';
+    });
+    if (gleich.length && !treffer.length) return { ok: false, fehler: 'Bitte über den Einladungslink registrieren.' };
     if (!treffer.length) {
       if (
         t.zeilen.some(function (x) {
@@ -1204,10 +1288,12 @@ function anmelden_(p) {
     }
     if (
       !t.zeilen.some(function (x) {
-        return rolle_(x) === 'Admin' && status_(x) === 'aktiv';
+        return admin_(x) && status_(x) === 'aktiv';
       })
-    )
+    ) {
       setzen_(t, z, 'rolle', 'Admin');
+      setzen_(t, z, 'rechte', '');
+    }
     return { ok: true, benutzer: benutzerInfo_(z) };
   });
 }
@@ -1251,21 +1337,13 @@ function dateiSpeichern_(ordnerId, name, base64, mime, oeffentlich) {
 /* ===================================================================
    Stammdaten
    =================================================================== */
-function zugangFuer_(b, geraetId) {
+/* Kassieren: an allen Ständen, an denen die Person heute eingeteilt ist, den ganzen Tag */
+function zugangFuer_(b) {
   const h = heute_(),
     zugang = {};
-  tab_('Zugangscodes').zeilen.forEach(function (z) {
-    if (txt_(z.geraet_id) === txt_(geraetId) && tag_(z.datum) === h && zugangGueltig_(z)) zugang[txt_(z.stand_id)] = h;
-  });
-  tab_('Schichten').zeilen.forEach(function (z) {
-    if (
-      txt_(z.benutzer_id) === txt_(b.benutzer_id) &&
-      txt_(z.status) === 'geplant' &&
-      tag_(z.datum) === h &&
-      jetztMin_() >= minuten_(uhr_(z.von)) - PUFFER_MIN &&
-      jetztMin_() <= minuten_(uhr_(z.bis)) + PUFFER_MIN
-    )
-      zugang[txt_(z.stand_id)] = h;
+  if (!kann_(b, 'kassieren')) return zugang;
+  Object.keys(eingeteiltAm_(b.benutzer_id, h)).forEach(function (sid) {
+    zugang[sid] = h;
   });
   return zugang;
 }
@@ -1300,15 +1378,13 @@ function stammdaten_(p) {
     b = auth_(p);
   } catch (err) {
     const z = benutzer_(p.benutzer_id);
-    if (z && status_(z) === 'wartet' && (!txt_(z.geraet_id) || txt_(z.geraet_id) === txt_(p.geraet_id)))
-      return { ok: true, benutzer: benutzerInfo_(z) };
     if (z && status_(z) === 'gesperrt') return { ok: true, benutzer: benutzerInfo_(z) };
     return { ok: false, fehler: 'NICHT_ANGEMELDET', abgemeldet: true };
   }
   // Nichts geändert: kurze Antwort, ohne die übrigen Tabellen zu lesen
   if (p.v && p.v === v) return { ok: true, version: VERSION, heute: heute_(), v: v, gleich: true, benutzer: benutzerInfo_(b) };
   // Gemeinsamer Teil (Produkte, Märkte, Stände, Preise …): einmal je Datenstand und Stamm bauen
-  const gkey = 'stamm_' + datenstandGlobal_().replace(/\W/g, '') + '_' + (rang_(b) >= 4 ? 'alle' : txt_(b.gruppe_id) || 'ohne');
+  const gkey = 'stamm_' + datenstandGlobal_().replace(/\W/g, '') + '_' + (admin_(b) ? 'alle' : txt_(b.gruppe_id) || 'ohne');
   let g = cacheHolen_(gkey);
   if (!g) {
     g = gemeinsam_(b);
@@ -1324,23 +1400,28 @@ function stammdaten_(p) {
     v: v,
     hash: hash,
     benutzer: benutzerInfo_(b),
-    zugang: zugangFuer_(b, p.geraet_id),
+    zugang: zugangFuer_(b),
     rechte: rechteFuer_(b),
     hinweise: hinweisListe_(b),
     nachrichten: nachrichtenFuer_(b),
-    schichten: schichtenFuer_(b, staende),
+    schichten: schichtenFuer_(b, daten.maerkte),
     checklisten: checklistenFuer_(b),
     verantwortung: verantwortungFuer_(),
-    vorlagen: rang_(b) >= 2 ? vorlagenFuer_(b) : [],
-    gesperrt: aushilfeGesperrt_(b)
+    vorlagen: leitungIrgendwo_(b) ? vorlagenFuer_(b) : []
   };
-  if (kopf.rechte.staende.length || rang_(b) >= 3)
+  if (kopf.rechte.staende.length || leitungIrgendwo_(b) || kann_(b, 'vergeben'))
     kopf.personen = tab_('Benutzer')
       .zeilen.filter(function (z) {
-        return status_(z) === 'aktiv' && !ja_(z.entfernt) && personSichtbar_(b, z);
+        return status_(z) !== 'gesperrt' && !ja_(z.entfernt) && personSichtbar_(b, z);
       })
       .map(function (z) {
-        return { benutzer_id: txt_(z.benutzer_id), name: name_(z.name), rolle: rolle_(z), gruppe_id: txt_(z.gruppe_id) };
+        return {
+          benutzer_id: txt_(z.benutzer_id),
+          name: name_(z.name),
+          rolle: rolle_(z),
+          gruppe_id: txt_(z.gruppe_id),
+          eingeladen: status_(z) === 'eingeladen'
+        };
       })
       .sort(function (a, c) {
         return a.name.localeCompare(c.name);
@@ -1404,6 +1485,7 @@ function gemeinsam_(b) {
         ort: txt_(z.ort),
         datum_von: tag_(z.datum_von),
         datum_bis: tag_(z.datum_bis),
+        zeiten: marktzeiten_(z),
         gruppe_id: txt_(z.gruppe_id)
       };
     });
@@ -1421,8 +1503,7 @@ function gemeinsam_(b) {
         stand_id: txt_(z.stand_id),
         markt_id: txt_(z.markt_id),
         name: txt_(z.name),
-        kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String),
-        standzeiten: standzeiten_(z.standzeiten)
+        kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String)
       };
     });
   const preise = tab_('Preise')
@@ -1449,7 +1530,6 @@ function gemeinsam_(b) {
       abgleich_sekunden: Math.max(20, Number(e.abgleich_sekunden) || 60),
       puffer_min: PUFFER_MIN
     },
-    aufgaben: aufgaben_(),
     kategorien: kategorien,
     produkte: produkte,
     maerkte: maerkte,
@@ -1466,34 +1546,33 @@ function gemeinsam_(b) {
   return { daten: daten, hash: hash };
 }
 
-function schichtenFuer_(b, staende) {
+/* Alle Schichten der sichtbaren Märkte ab gestern (eigene Übersicht und Personalplan) */
+function schichtenFuer_(b, maerkte) {
   const sichtbar = {},
     namen = namen_(),
     ab = Utilities.formatDate(new Date(Date.now() - 864e5), TZ, 'yyyy-MM-dd');
-  staende.forEach(function (s) {
-    sichtbar[s.stand_id] = true;
+  maerkte.forEach(function (m) {
+    sichtbar[m.markt_id] = true;
   });
   return tab_('Schichten')
     .zeilen.filter(function (z) {
-      return sichtbar[txt_(z.stand_id)] && tag_(z.datum) >= ab && (txt_(z.status) !== 'abgelehnt' || standRecht_(b, z.stand_id));
+      return schichtGilt_(z) && sichtbar[schichtMarkt_(z)] && tag_(z.datum) >= ab;
     })
-    .map(function (z) {
-      return {
-        schicht_id: txt_(z.schicht_id),
-        stand_id: txt_(z.stand_id),
-        datum: tag_(z.datum),
-        von: uhr_(z.von),
-        bis: uhr_(z.bis),
-        aufgabe: txt_(z.aufgabe),
-        benutzer_id: txt_(z.benutzer_id),
-        name: txt_(z.benutzer_id) ? namen[txt_(z.benutzer_id)] || '?' : name_(z.platzhalter),
-        platzhalter: !txt_(z.benutzer_id),
-        status: txt_(z.status) || 'geplant',
-        ersetzt: txt_(z.ersetzt),
-        anfrage: ja_(z.anfrage),
-        loeschen: ja_(z.loeschen)
-      };
-    });
+    .map(schichtInfo_.bind(null, namen));
+}
+function schichtInfo_(namen, z) {
+  return {
+    schicht_id: txt_(z.schicht_id),
+    markt_id: schichtMarkt_(z),
+    stand_id: txt_(z.stand_id),
+    datum: tag_(z.datum),
+    ganz: ja_(z.ganz) || (!uhr_(z.von) && !uhr_(z.bis)),
+    von: uhr_(z.von),
+    bis: uhr_(z.bis),
+    benutzer_id: txt_(z.benutzer_id),
+    name: txt_(z.benutzer_id) ? namen[txt_(z.benutzer_id)] || '?' : name_(z.platzhalter),
+    platzhalter: !txt_(z.benutzer_id)
+  };
 }
 
 function dateien_(p) {
@@ -1618,8 +1697,8 @@ function eintragName_(en) {
     preis_speichern: 'Preis',
     hinweis_aktion: 'Bestätigung',
     benutzer_aendern: 'Person',
-    checkpunkt_speichern: 'Checkliste',
-    checkpunkt_haken: 'Checkliste',
+    checkpunkt_speichern: 'Aufgabe',
+    checkpunkt_haken: 'Aufgabe erledigt',
     verantwortung: 'Verantwortung'
   };
   return n[d.aktion] || txt_(d.aktion);
@@ -1632,7 +1711,6 @@ const WARTESCHLANGE = [
   'rueckmeldung_status',
   'benutzer_aendern',
   'preis_speichern',
-  'zustaendigkeit',
   'nachricht_gelesen',
   'checkpunkt_speichern',
   'checkpunkt_loeschen',
@@ -1669,18 +1747,12 @@ function bonSpeichern_(d, p, en, bons) {
   if (!b) hinweise.push('Person unbekannt');
   else if (status_(b) !== 'aktiv') hinweise.push('Person nicht freigegeben');
   else if (!eintragPerson_(d.benutzer_id, p.geraet_id, en && en.t)) hinweise.push('anderes Gerät');
-  const leitung = b && standRecht_(b, standId);
   if (d.art === 'nachtrag') {
-    if (!leitung) hinweise.push('Nachtrag ohne Berechtigung');
-  } else {
-    if (!leitung && !schichtAktiv_(d.benutzer_id, standId, zeit)) {
-      const tag = tag_(zeit);
-      const frei = tab_('Zugangscodes').zeilen.some(function (z) {
-        return txt_(z.geraet_id) === txt_(d.geraet_id) && txt_(z.stand_id) === standId && tag_(z.datum) === tag && zugangGueltig_(z, zeit);
-      });
-      if (!frei) hinweise.push(d.modus === 'aushilfe' ? 'Aushilfe' : d.modus === 'nachschicht' ? 'nach Schicht' : 'ohne Freischaltung');
-    }
-    if (s && !innerhalbStandzeit_(s, zeit)) hinweise.push('außerhalb Standzeit');
+    if (!(b && standRecht_(b, standId, 'bons'))) hinweise.push('Nachtrag ohne Berechtigung');
+  } else if (b) {
+    if (!kann_(b, 'kassieren')) hinweise.push('ohne Recht Kassieren');
+    else if (!eingeteiltAm_(d.benutzer_id, tag_(zeit))[standId] && !standAendern_(b, standId)) hinweise.push('nicht eingeteilt');
+    if (s && !innerhalbMarktzeit_(s, zeit)) hinweise.push('außerhalb Marktzeit');
   }
   if (hinweise.length) geschrieben_ = true; // Hinweis an die Leitung
   const storniert = d.status === 'storniert';
@@ -1698,7 +1770,9 @@ function bonSpeichern_(d, p, en, bons) {
     art: d.art === 'nachtrag' ? 'nachtrag' : 'kasse',
     empfangen_am: new Date(),
     hinweis: hinweise.join('; '),
-    korrektur_von: txt_(d.korrektur_von)
+    korrektur_von: txt_(d.korrektur_von),
+    storniert_von: storniert ? txt_(d.storniert_von) || txt_(d.benutzer_id) : '',
+    storniert_am: storniert ? new Date(d.storniert_am || zeit) : ''
   });
   d.positionen.forEach(function (pos, i) {
     bons.positionen.push({
@@ -1747,10 +1821,13 @@ function stornieren_(d, benutzerId) {
   const bon = f.z,
     vk = f.vk;
   const b = benutzer_(benutzerId);
-  if (txt_(bon.benutzer_id) !== txt_(benutzerId) && !(b && standRecht_(b, bon.stand_id))) throw new Error('Keine Berechtigung zum Stornieren.');
+  if (txt_(bon.benutzer_id) !== txt_(benutzerId) && !(b && standRecht_(b, bon.stand_id, 'bons')))
+    throw new Error('Keine Berechtigung zum Stornieren.');
   if (txt_(bon.status) === 'storniert') return;
   if (txt_(bon.hinweis) && !txt_(bon.bestaetigt_am)) geschrieben_ = true;
   setzen_(vk, bon, 'status', 'storniert');
+  setzen_(vk, bon, 'storniert_von', txt_(benutzerId));
+  setzen_(vk, bon, 'storniert_am', new Date(d.storniert_am || Date.now()));
   protokoll_(
     'Storno',
     b,
@@ -1771,7 +1848,7 @@ function verfuegbarkeitSetzen_(d, benutzerId) {
   const b = benutzer_(benutzerId);
   if (!b || status_(b) !== 'aktiv') throw new Error('Keine Berechtigung.');
   const standId = txt_(d.stand_id || d.markt_id);
-  const leitung = standRecht_(b, standId);
+  const leitung = standAendern_(b, standId) && (kann_(b, 'plan') || kann_(b, 'bons'));
   const status = ['verfuegbar', 'ausverkauft', 'nicht_da'].indexOf(d.status) >= 0 ? d.status : 'verfuegbar';
   if (!leitung && status !== 'ausverkauft') throw new Error('Nur „ausverkauft“ melden ist erlaubt.');
   const t = tab_('Verfügbarkeit');
@@ -1834,66 +1911,6 @@ function rueckmeldungSpeichern_(d) {
   }
 }
 
-/* ===================================================================
-   Einmalcodes
-   =================================================================== */
-function codeErzeugen_(p) {
-  const b = auth_(p, 2);
-  standPruefen_(b, p.stand_id);
-  return sperre_(function () {
-    const t = tab_('Zugangscodes');
-    const vorhanden = {};
-    t.zeilen.forEach(function (z) {
-      vorhanden[txt_(z.code)] = true;
-    });
-    let code;
-    do {
-      code = String(Math.floor(100000 + Math.random() * 900000));
-    } while (vorhanden[code]);
-    anhaengen_(t, [
-      { code: alsText_(code), stand_id: p.stand_id, datum: alsText_(heute_()), erstellt_von: txt_(b.benutzer_id), erstellt_am: new Date() }
-    ]);
-    return { ok: true, code: code };
-  });
-}
-function codeEinloesen_(p) {
-  const b = auth_(p);
-  const code = txt_(p.code).replace(/\D/g, '');
-  return sperre_(function () {
-    const t = tab_('Zugangscodes');
-    const z = t.zeilen.filter(function (x) {
-      return txt_(x.code) === code;
-    })[0];
-    if (!z) return { ok: false, fehler: 'Code unbekannt.' };
-    if (txt_(z.stand_id) !== txt_(p.stand_id)) return { ok: false, fehler: 'Code gilt für einen anderen Stand.' };
-    if (tag_(z.datum) !== heute_()) return { ok: false, fehler: 'Code abgelaufen.' };
-    if (txt_(z.entzogen_am)) return { ok: false, fehler: 'Freischaltung entzogen.' };
-    if (txt_(z.eingeloest_am)) {
-      if (txt_(z.geraet_id) === txt_(p.geraet_id)) return { ok: true, datum: heute_() };
-      return { ok: false, fehler: 'Code schon benutzt.' };
-    }
-    setzen_(t, z, 'eingeloest_von', txt_(b.benutzer_id));
-    setzen_(t, z, 'geraet_id', txt_(p.geraet_id));
-    setzen_(t, z, 'eingeloest_am', new Date());
-    return { ok: true, datum: heute_() };
-  });
-}
-function zugangEntziehen_(p) {
-  const b = auth_(p, 2);
-  return sperre_(function () {
-    const t = tab_('Zugangscodes');
-    const z = t.zeilen.filter(function (x) {
-      return txt_(x.code) === txt_(p.code).replace(/\D/g, '');
-    })[0];
-    if (!z) throw new Error('Code nicht gefunden.');
-    standPruefen_(b, z.stand_id);
-    if (!txt_(z.entzogen_am)) {
-      setzen_(t, z, 'entzogen_am', new Date());
-      setzen_(t, z, 'entzogen_von', txt_(b.benutzer_id));
-    }
-    return { ok: true };
-  });
-}
 function namen_() {
   const n = {};
   tab_('Benutzer').zeilen.forEach(function (z) {
@@ -1901,166 +1918,91 @@ function namen_() {
   });
   return n;
 }
-function personal_(p) {
-  const b = auth_(p, 2);
-  standPruefen_(b, p.stand_id);
-  const namen = namen_(),
-    h = heute_();
-  const codes = tab_('Zugangscodes')
-    .zeilen.filter(function (z) {
-      return txt_(z.stand_id) === txt_(p.stand_id) && tag_(z.datum) === h;
-    })
-    .map(function (z) {
-      return {
-        code: txt_(z.code),
-        offen: !txt_(z.eingeloest_am),
-        entzogen: !!txt_(z.entzogen_am),
-        benutzer_id: txt_(z.eingeloest_von),
-        eingeloest_name: namen[txt_(z.eingeloest_von)] || '',
-        eingeloest_am: iso_(z.eingeloest_am)
-      };
-    });
-  return { ok: true, codes: codes };
-}
-
 /* ===================================================================
-   Personalplan
+   Personalplan: je Markt und Tag ein Eintrag pro Person, ganzer Tag oder Zeitfenster
    =================================================================== */
-function plan_(p) {
-  const b = auth_(p);
-  const s = stand_(p.stand_id);
-  if (!s) throw new Error('Stand nicht gefunden.');
-  const leitung = standRecht_(b, p.stand_id);
-  const namen = namen_();
-  const schichten = tab_('Schichten')
-    .zeilen.filter(function (z) {
-      return txt_(z.stand_id) === txt_(p.stand_id);
-    })
-    .map(function (z) {
-      return {
-        schicht_id: txt_(z.schicht_id),
-        datum: tag_(z.datum),
-        von: uhr_(z.von),
-        bis: uhr_(z.bis),
-        aufgabe: txt_(z.aufgabe),
-        benutzer_id: txt_(z.benutzer_id),
-        name: txt_(z.benutzer_id) ? namen[txt_(z.benutzer_id)] || '?' : name_(z.platzhalter),
-        platzhalter: !txt_(z.benutzer_id),
-        status: txt_(z.status) || 'geplant'
-      };
-    })
-    .filter(function (x) {
-      return leitung || x.status !== 'abgelehnt';
-    });
-  const out = { ok: true, schichten: schichten, standzeiten: standzeiten_(s.standzeiten), aufgaben: aufgaben_(), leitung: leitung };
-  if (leitung) {
-    out.personen = tab_('Benutzer')
-      .zeilen.filter(function (z) {
-        return status_(z) === 'aktiv' && !ja_(z.entfernt) && personSichtbar_(b, z);
-      })
-      .map(function (z) {
-        return { benutzer_id: txt_(z.benutzer_id), name: name_(z.name), rolle: rolle_(z), gruppe_id: txt_(z.gruppe_id) };
-      })
-      .sort(function (a, c) {
-        return a.name.localeCompare(c.name);
-      });
-  }
-  return out;
-}
-function ueberschneidung_(benutzerId, datum, von, bis, ausser) {
-  if (!benutzerId) return null;
+/* Personalplan bearbeiten: Recht „Personalplan“ und Leitung im Markt (alle Stände, verantwortlich oder an einem Stand) */
+function planMarkt_(b, marktId) {
+  if (!kann_(b, 'plan') || !markt_(marktId) || !gleicheGruppe_(b, gruppeMarkt_(marktId))) return false;
   return (
-    tab_('Schichten').zeilen.filter(function (z) {
-      const aus = [].concat(ausser || []).map(txt_);
-      return (
-        txt_(z.benutzer_id) === txt_(benutzerId) &&
-        aus.indexOf(txt_(z.schicht_id)) < 0 &&
-        tag_(z.datum) === datum &&
-        ['abgelehnt'].indexOf(txt_(z.status)) < 0 &&
-        minuten_(uhr_(z.von)) < minuten_(bis) &&
-        minuten_(uhr_(z.bis)) > minuten_(von)
-      );
-    })[0] || null
+    rechte_(b).stand === 'alle' ||
+    marktAendern_(b, marktId) ||
+    staendeVon_(marktId).some(function (sid) {
+      return standAendern_(b, sid);
+    })
   );
 }
-function ueberschneidungPruefen_(benutzerId, datum, von, bis, ausser) {
-  const z = ueberschneidung_(benutzerId, datum, von, bis, ausser);
-  if (!z) return;
-  const s = stand_(z.stand_id);
-  throw new Error(
-    (namen_()[txt_(benutzerId)] || 'Person') +
-      ' ist ' +
-      uhr_(z.von) +
-      '–' +
-      uhr_(z.bis) +
-      ' schon eingeteilt' +
-      (s ? ' (' + txt_(s.name) + ')' : '') +
-      '.'
+/* Am selben Tag schon in einem anderen Markt eingeteilt (Zeiten überschneiden sich, ganzer Tag = immer) */
+function schichtKonflikt_(benutzerId, marktId, datum, neu) {
+  if (!benutzerId) return null;
+  const spanne = function (z) {
+    return ja_(z.ganz) || !uhr_(z.von) ? [0, 24 * 60] : [minuten_(uhr_(z.von)), minuten_(uhr_(z.bis))];
+  };
+  const a = spanne(neu);
+  return (
+    tab_('Schichten').zeilen.filter(function (z) {
+      if (!schichtGilt_(z) || txt_(z.benutzer_id) !== txt_(benutzerId) || tag_(z.datum) !== datum || schichtMarkt_(z) === marktId) return false;
+      const b = spanne(z);
+      return b[0] < a[1] && b[1] > a[0];
+    })[0] || null
   );
 }
 function schichtSpeichern_(p) {
   const b = auth_(p);
-  let d = p.schicht || {};
-  const leitung = standRecht_(b, d.stand_id);
-  if (!stand_(d.stand_id)) throw new Error('Stand nicht gefunden.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(txt_(d.datum))) throw new Error('Datum fehlt.');
-  if (!uhr_(d.von) || !uhr_(d.bis) || minuten_(d.bis) <= minuten_(d.von)) throw new Error('Zeiten prüfen.');
-  if (aufgaben_().indexOf(txt_(d.aufgabe)) < 0 && txt_(d.aufgabe) !== EGAL) throw new Error('Aufgabe unbekannt.');
+  const d = p.schicht || {};
+  const st = txt_(d.stand_id) ? stand_(d.stand_id) : null;
+  const marktId = txt_(d.markt_id) || (st ? txt_(st.markt_id) : '');
+  const m = markt_(marktId);
+  if (!m || ja_(m.archiviert)) throw new Error('Markt nicht gefunden.');
+  if (st && txt_(st.markt_id) !== marktId) throw new Error('Stand gehört nicht zum Markt.');
+  const datum = txt_(d.datum);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) throw new Error('Datum fehlt.');
+  const ganz = d.ganz !== false;
+  if (!ganz && (!uhr_(d.von) || !uhr_(d.bis) || minuten_(d.bis) <= minuten_(d.von))) throw new Error('Zeiten prüfen.');
+  const leitung = planMarkt_(b, marktId);
+  let benutzerId = txt_(d.benutzer_id),
+    platzhalter = name_(d.platzhalter);
+  if (!leitung) {
+    if (benutzerId && benutzerId !== txt_(b.benutzer_id)) throw new Error('Keine Berechtigung.');
+    benutzerId = txt_(b.benutzer_id);
+    platzhalter = '';
+  }
+  if (!benutzerId && !platzhalter) throw new Error('Person fehlt.');
   return sperre_(function () {
     const t = tab_('Schichten');
-    let benutzerId = txt_(d.benutzer_id),
-      platzhalter = name_(d.platzhalter),
-      status = 'geplant';
-    // Eigene, schon bestätigte Schicht ändern: als Wechsel, die Leitung bestätigt
-    let vorhanden = txt_(d.schicht_id)
-      ? t.zeilen.filter(function (x) {
-          return txt_(x.schicht_id) === txt_(d.schicht_id);
-        })[0]
-      : null;
-    if (vorhanden && !leitung && txt_(vorhanden.benutzer_id) === txt_(b.benutzer_id) && txt_(vorhanden.status) === 'geplant') {
-      d = Object.assign({}, d, { schicht_id: Utilities.getUuid().slice(0, 8), ersetzt: txt_(vorhanden.schicht_id) });
-    }
-    if (!leitung) {
-      benutzerId = txt_(b.benutzer_id);
-      platzhalter = '';
-      status = 'vorgeschlagen';
-    }
-    if (!benutzerId && !platzhalter) throw new Error('Person fehlt.');
-    if (benutzerId && txt_(d.aufgabe) === 'Standleitung') {
-      const ziel = benutzer_(benutzerId);
-      if (rang_(ziel) < 2) throw new Error('Standleitung nur für Personen mit dieser Rolle.');
-    }
-    if (!benutzerId && txt_(d.aufgabe) === 'Standleitung') throw new Error('Standleitung nur für angemeldete Personen.');
-    // Wechsel: eine eigene, schon geplante Schicht soll durch diese ersetzt werden (die Leitung bestätigt)
-    let ersetzt = '';
-    if (txt_(d.ersetzt)) {
-      const alt = t.zeilen.filter(function (x) {
-        return txt_(x.schicht_id) === txt_(d.ersetzt);
+    // ein Eintrag je Person, Markt und Tag
+    let z =
+      t.zeilen.filter(function (x) {
+        return txt_(d.schicht_id) && txt_(x.schicht_id) === txt_(d.schicht_id);
+      })[0] ||
+      t.zeilen.filter(function (x) {
+        return (
+          schichtMarkt_(x) === marktId &&
+          tag_(x.datum) === datum &&
+          (benutzerId ? txt_(x.benutzer_id) === benutzerId : !txt_(x.benutzer_id) && name_(x.platzhalter) === platzhalter)
+        );
       })[0];
-      if (alt && txt_(alt.benutzer_id) === benutzerId) ersetzt = txt_(alt.schicht_id);
-    }
-    const werte = {
-      stand_id: d.stand_id,
-      datum: alsText_(txt_(d.datum)),
-      von: alsText_(uhr_(d.von)),
-      bis: alsText_(uhr_(d.bis)),
-      aufgabe: txt_(d.aufgabe),
-      benutzer_id: benutzerId,
-      platzhalter: platzhalter,
-      status: status,
-      ersetzt: ersetzt,
-      anfrage: d.anfrage && !leitung ? 'JA' : ''
-    };
-    let z = txt_(d.schicht_id)
-      ? t.zeilen.filter(function (x) {
-          return txt_(x.schicht_id) === txt_(d.schicht_id);
-        })[0]
-      : null;
     if (z && !leitung && txt_(z.benutzer_id) !== txt_(b.benutzer_id)) throw new Error('Keine Berechtigung.');
-    ueberschneidungPruefen_(benutzerId, txt_(d.datum), uhr_(d.von), uhr_(d.bis), [d.schicht_id, ersetzt]);
+    const werte = {
+      markt_id: marktId,
+      stand_id: leitung ? (st ? txt_(st.stand_id) : '') : z ? txt_(z.stand_id) : '',
+      datum: alsText_(datum),
+      ganz: ganz ? 'JA' : '',
+      von: ganz ? '' : alsText_(uhr_(d.von)),
+      bis: ganz ? '' : alsText_(uhr_(d.bis)),
+      benutzer_id: benutzerId,
+      platzhalter: benutzerId ? '' : platzhalter,
+      status: 'geplant'
+    };
+    const zeit = { ganz: werte.ganz, von: ganz ? '' : uhr_(d.von), bis: ganz ? '' : uhr_(d.bis) };
+    const k = schichtKonflikt_(benutzerId, marktId, datum, zeit);
+    if (k) {
+      const km = markt_(schichtMarkt_(k));
+      throw new Error((namen_()[benutzerId] || 'Person') + ' ist an dem Tag schon eingeteilt' + (km ? ' (' + txt_(km.name) + ')' : '') + '.');
+    }
     if (z)
-      Object.keys(werte).forEach(function (k) {
-        setzen_(t, z, k, werte[k]);
+      Object.keys(werte).forEach(function (x) {
+        setzen_(t, z, x, werte[x]);
       });
     else
       z = anhaengen_(t, [
@@ -2070,9 +2012,9 @@ function schichtSpeichern_(p) {
       const treffer = tab_('Benutzer').zeilen.filter(function (x) {
         return name_(x.name).toLowerCase() === platzhalter.toLowerCase() && status_(x) === 'aktiv';
       })[0];
-      if (treffer && !ueberschneidung_(treffer.benutzer_id, txt_(d.datum), uhr_(d.von), uhr_(d.bis), z.schicht_id)) {
+      if (treffer && !schichtKonflikt_(txt_(treffer.benutzer_id), marktId, datum, zeit)) {
         setzen_(t, z, 'benutzer_id', txt_(treffer.benutzer_id));
-        setzen_(t, z, 'status', 'verknuepfung');
+        setzen_(t, z, 'platzhalter', '');
       }
     }
     return { ok: true, schicht_id: txt_(z.schicht_id) };
@@ -2086,79 +2028,9 @@ function schichtLoeschen_(p) {
       return txt_(x.schicht_id) === txt_(p.schicht_id);
     })[0];
     if (!z) return { ok: true };
-    const eigen = txt_(z.benutzer_id) === txt_(b.benutzer_id);
-    // eigene, schon bestätigte Schicht: Löschen nur anfragen, die Standleitung entscheidet
-    if (eigen && txt_(z.status) === 'geplant' && !standRecht_(b, z.stand_id)) {
-      setzen_(t, z, 'loeschen', 'JA');
-      return { ok: true, angefragt: true };
-    }
-    if (!(eigen && txt_(z.status) === 'vorgeschlagen')) standPruefen_(b, z.stand_id);
+    if (txt_(z.benutzer_id) !== txt_(b.benutzer_id) && !planMarkt_(b, schichtMarkt_(z))) throw new Error('Keine Berechtigung.');
     loeschen_(t, z);
     return { ok: true };
-  });
-}
-
-/* Tag kopieren: alle bestätigten Schichten eines Tages auf einen anderen Tag (ganztägige passen sich an die Standzeit an) */
-function planKopieren_(p) {
-  const b = auth_(p, 2);
-  standPruefen_(b, p.stand_id);
-  const s = stand_(p.stand_id);
-  if (!s) throw new Error('Stand nicht gefunden.');
-  const von = txt_(p.von_datum),
-    nach = txt_(p.nach_datum);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(von) || !/^\d{4}-\d{2}-\d{2}$/.test(nach) || von === nach) throw new Error('Tage prüfen.');
-  const zeiten = standzeiten_(s.standzeiten);
-  const za = zeiten.filter(function (z) {
-      return z.datum === von;
-    })[0],
-    zn = zeiten.filter(function (z) {
-      return z.datum === nach;
-    })[0];
-  return sperre_(function () {
-    const t = tab_('Schichten');
-    const quelle = t.zeilen.filter(function (z) {
-      return txt_(z.stand_id) === txt_(p.stand_id) && tag_(z.datum) === von && txt_(z.status) === 'geplant';
-    });
-    const ziel = t.zeilen.filter(function (z) {
-      return txt_(z.stand_id) === txt_(p.stand_id) && tag_(z.datum) === nach && txt_(z.status) !== 'abgelehnt';
-    });
-    let n = 0,
-      weg = 0;
-    quelle.forEach(function (z) {
-      let a = uhr_(z.von),
-        e = uhr_(z.bis);
-      if (za && zn && a === za.von && e === za.bis) {
-        a = zn.von;
-        e = zn.bis;
-      }
-      const bid = txt_(z.benutzer_id),
-        ph = name_(z.platzhalter);
-      const doppelt = ziel.some(function (x) {
-        return (
-          txt_(x.benutzer_id) === bid && name_(x.platzhalter) === ph && txt_(x.aufgabe) === txt_(z.aufgabe) && uhr_(x.von) === a && uhr_(x.bis) === e
-        );
-      });
-      if (doppelt || (bid && ueberschneidung_(bid, nach, a, e))) {
-        weg++;
-        return;
-      }
-      anhaengen_(t, [
-        {
-          schicht_id: Utilities.getUuid().slice(0, 8),
-          stand_id: txt_(p.stand_id),
-          datum: alsText_(nach),
-          von: alsText_(a),
-          bis: alsText_(e),
-          aufgabe: txt_(z.aufgabe),
-          benutzer_id: bid,
-          platzhalter: ph,
-          status: 'geplant',
-          erstellt_von: txt_(b.benutzer_id)
-        }
-      ]);
-      n++;
-    });
-    return { ok: true, anzahl: n, uebersprungen: weg };
   });
 }
 
@@ -2194,31 +2066,20 @@ function hinweisListe_(b) {
   const out = [];
   const namen = namen_(),
     ich = txt_(b.benutzer_id),
-    admin = rang_(b) >= 4;
+    admin = admin_(b);
   const standName = {},
     standMarkt = {};
   tab_('Stände').zeilen.forEach(function (s) {
     standName[txt_(s.stand_id)] = txt_(s.name);
     standMarkt[txt_(s.stand_id)] = txt_(s.markt_id);
   });
-  const eigene = eigeneStaende_(b);
+  const eigene = eigeneStaende_(b),
+    r = rechte_(b),
+    verwalten = r.produkte === 'verwalten';
   const add = function (h, eigen) {
     if (eigen) out.push(h);
     else if (admin) out.push(Object.assign(h, { fremd: true }));
   };
-  tab_('Benutzer').zeilen.forEach(function (z) {
-    if (status_(z) !== 'wartet' || ja_(z.entfernt)) return;
-    add(
-      {
-        typ: 'registrierung',
-        id: txt_(z.benutzer_id),
-        titel: name_(z.name),
-        text: 'Registrierung' + (txt_(z.eingeladen_von) ? ' · eingeladen von ' + (namen[txt_(z.eingeladen_von)] || '') : ''),
-        zeit: iso_(z.registriert_am)
-      },
-      txt_(z.eingeladen_von) === ich
-    );
-  });
   bonsMitHinweis_().forEach(function (z) {
     add(
       {
@@ -2227,10 +2088,9 @@ function hinweisListe_(b) {
         titel: euro_(cent_(z.summe)).toFixed(2).replace('.', ',') + ' € · ' + (namen[txt_(z.benutzer_id)] || ''),
         text: txt_(z.hinweis),
         stand: standName[txt_(z.stand_id)],
-        zeit: iso_(z.zeit),
-        freigabe: /Aushilfe|nach Schicht|ohne Freischaltung/.test(txt_(z.hinweis)) && tag_(z.zeit) === heute_()
+        zeit: iso_(z.zeit)
       },
-      eigene[txt_(z.stand_id)]
+      r.bons && eigene[txt_(z.stand_id)]
     );
   });
   const produkte = {};
@@ -2251,43 +2111,8 @@ function hinweisListe_(b) {
       eigene[txt_(z.stand_id)]
     );
   });
-  tab_('Schichten').zeilen.forEach(function (z) {
-    const st = txt_(z.status);
-    if (st !== 'vorgeschlagen' && st !== 'verknuepfung') return;
-    const art =
-      st === 'verknuepfung'
-        ? 'Platzhalter „' + name_(z.platzhalter) + '“ · '
-        : ja_(z.anfrage)
-          ? 'Zugangsanfrage '
-          : txt_(z.ersetzt)
-            ? 'Wechsel '
-            : 'Vorschlag ';
-    add(
-      {
-        typ: st === 'vorgeschlagen' ? 'schicht' : 'verknuepfung',
-        id: txt_(z.schicht_id),
-        titel: (namen[txt_(z.benutzer_id)] || '') + ' · ' + txt_(z.aufgabe),
-        text: art + kurzTag_(z.datum) + ' ' + uhr_(z.von) + '–' + uhr_(z.bis) + wechselText_(z),
-        stand: standName[txt_(z.stand_id)]
-      },
-      eigene[txt_(z.stand_id)]
-    );
-  });
-  tab_('Schichten').zeilen.forEach(function (z) {
-    if (!ja_(z.loeschen) || txt_(z.status) !== 'geplant') return;
-    add(
-      {
-        typ: 'schichtloeschen',
-        id: txt_(z.schicht_id),
-        titel: (namen[txt_(z.benutzer_id)] || '') + ' · ' + txt_(z.aufgabe),
-        text: 'Löschen angefragt · ' + kurzTag_(z.datum) + ' ' + uhr_(z.von) + '–' + uhr_(z.bis),
-        stand: standName[txt_(z.stand_id)]
-      },
-      eigene[txt_(z.stand_id)]
-    );
-  });
   tab_('Produkte').zeilen.forEach(function (z) {
-    if (txt_(z.aktiv).toUpperCase() === 'VORSCHLAG' && rang_(b) >= 3)
+    if (txt_(z.aktiv).toUpperCase() === 'VORSCHLAG' && verwalten)
       out.push({
         typ: 'produkt',
         id: txt_(z.produkt_id),
@@ -2322,7 +2147,7 @@ function hinweisListe_(b) {
         preis: preis,
         beschreibung: txt_(z.offen_beschreibung) === '-' ? '' : txt_(z.offen_beschreibung)
       },
-      preis !== null ? rang_(b) >= 3 : zust ? zust === ich || rang_(b) >= 3 : rang_(b) >= 3
+      preis !== null ? verwalten : zust ? zust === ich || verwalten : verwalten
     );
   });
   tab_('Rückmeldungen').zeilen.forEach(function (z) {
@@ -2344,7 +2169,7 @@ function hinweisListe_(b) {
       d = JSON.parse(txt_(z.daten) || '{}');
     let eigen = false;
     if (an[0] === 'benutzer') eigen = an[1] === ich;
-    else if (an[0] === 'stand') eigen = verantwortlich_(b, 'stand', an[1]) || (rang_(b) >= 3 && eigene[an[1]]);
+    else if (an[0] === 'stand') eigen = verantwortlich_(b, 'stand', an[1]) || (r.stand === 'alle' && eigene[an[1]]);
     else if (an[0] === 'markt') eigen = verantwortlich_(b, 'markt', an[1]);
     add(
       {
@@ -2360,119 +2185,8 @@ function hinweisListe_(b) {
   return out;
 }
 
-/* Aushilfe oder nach Schichtende: Person für heute am Stand freigeben, Schicht und nötigenfalls Standzeit verlängern */
-const hhmm_ = function (m) {
-  m = Math.max(0, Math.min(23 * 60 + 45, m));
-  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-};
-function freigebenHeute_(b, benutzerId, standId) {
-  const h = heute_(),
-    jetzt = jetztMin_(),
-    st = tab_('Stände'),
-    s = st.zeilen.filter(function (x) {
-      return txt_(x.stand_id) === standId;
-    })[0];
-  if (!s) throw new Error('Stand unbekannt.');
-  const zeiten = standzeiten_(s.standzeiten),
-    heute = zeiten.filter(function (z) {
-      return z.datum === h;
-    })[0];
-  const ende = Math.max(heute ? minuten_(heute.bis) : 0, Math.ceil((jetzt + 60) / 15) * 15);
-  if (!heute || minuten_(heute.bis) < ende) {
-    if (heute) heute.bis = hhmm_(ende);
-    else zeiten.push({ datum: h, von: hhmm_(Math.floor(jetzt / 15) * 15), bis: hhmm_(ende) });
-    setzen_(
-      st,
-      s,
-      'standzeiten',
-      zeiten
-        .map(function (z) {
-          return z.datum + ' ' + z.von + '-' + z.bis;
-        })
-        .join('; ')
-    );
-    protokoll_('Stände', b, txt_(s.name) + ': Standzeit heute bis ' + hhmm_(ende));
-  }
-  const sch = tab_('Schichten');
-  const eigene = sch.zeilen
-    .filter(function (z) {
-      return txt_(z.benutzer_id) === benutzerId && txt_(z.stand_id) === standId && tag_(z.datum) === h && txt_(z.status) === 'geplant';
-    })
-    .sort(function (a, c) {
-      return minuten_(uhr_(c.bis)) - minuten_(uhr_(a.bis));
-    });
-  if (eigene[0]) {
-    if (minuten_(uhr_(eigene[0].bis)) < ende) setzen_(sch, eigene[0], 'bis', alsText_(hhmm_(ende)));
-  } else
-    anhaengen_(sch, [
-      {
-        schicht_id: Utilities.getUuid().slice(0, 12),
-        stand_id: standId,
-        datum: alsText_(h),
-        von: alsText_(hhmm_(Math.floor(jetzt / 15) * 15)),
-        bis: alsText_(hhmm_(ende)),
-        aufgabe: 'Aushilfe',
-        benutzer_id: benutzerId,
-        platzhalter: '',
-        status: 'geplant',
-        erstellt_von: txt_(b.benutzer_id)
-      }
-    ]);
-  // offene Bons dieser Person heute am Stand gelten als bestätigt
-  const vk = kopf_('Verkäufe');
-  bonsMitHinweis_().forEach(function (z) {
-    if (txt_(z.benutzer_id) === benutzerId && txt_(z.stand_id) === standId && tag_(z.zeit) === h) {
-      setzen_(vk, z, 'bestaetigt_von', txt_(b.benutzer_id));
-      setzen_(vk, z, 'bestaetigt_am', new Date());
-    }
-  });
-  if (benutzerId !== txt_(b.benutzer_id)) nachricht_(benutzerId, 'Freigegeben bis ' + hhmm_(ende), txt_(s.name), b);
-}
-function aushilfeSperren_(b, benutzerId, standId, bonId) {
-  stornieren_({ bon_id: bonId }, txt_(b.benutzer_id));
-  anhaengen_(tab_('Schichten'), [
-    {
-      schicht_id: Utilities.getUuid().slice(0, 12),
-      stand_id: standId,
-      datum: alsText_(heute_()),
-      von: alsText_('00:00'),
-      bis: alsText_('23:45'),
-      aufgabe: 'Aushilfe',
-      benutzer_id: benutzerId,
-      platzhalter: '',
-      status: 'abgelehnt',
-      erstellt_von: txt_(b.benutzer_id)
-    }
-  ]);
-  const s = stand_(standId);
-  nachricht_(benutzerId, 'Aushelfen abgelehnt', s ? txt_(s.name) : '', b);
-}
-/* Stände, an denen jemand heute nicht aushelfen darf */
-function aushilfeGesperrt_(b) {
-  const id = txt_(b.benutzer_id),
-    h = heute_();
-  return tab_('Schichten')
-    .zeilen.filter(function (z) {
-      return txt_(z.benutzer_id) === id && tag_(z.datum) === h && txt_(z.aufgabe) === 'Aushilfe' && txt_(z.status) === 'abgelehnt';
-    })
-    .map(function (z) {
-      return txt_(z.stand_id);
-    });
-}
-
 function kurzTag_(d) {
   return tag_(d).split('-').reverse().slice(0, 2).join('.') + '.';
-}
-function wechselText_(z) {
-  if (!txt_(z.ersetzt)) return '';
-  const alt = tab_('Schichten').zeilen.filter(function (x) {
-    return txt_(x.schicht_id) === txt_(z.ersetzt);
-  })[0];
-  if (!alt) return '';
-  const s = stand_(alt.stand_id);
-  return (
-    ' · statt ' + kurzTag_(alt.datum) + ' ' + uhr_(alt.von) + '–' + uhr_(alt.bis) + ' ' + txt_(alt.aufgabe) + (s ? ' (' + txt_(s.name) + ')' : '')
-  );
 }
 function hinweise_(p) {
   const b = auth_(p);
@@ -2483,25 +2197,14 @@ function hinweisAktion_(p) {
   const b = auth_(p);
   const ja = p.aktion2 === 'ja';
   return sperre_(function () {
-    if (p.typ === 'registrierung') {
-      const t = tab_('Benutzer');
-      const z = t.zeilen.filter(function (x) {
-        return txt_(x.benutzer_id) === txt_(p.id);
-      })[0];
-      if (!z) throw new Error('Nicht gefunden.');
-      if (status_(z) !== 'wartet') return { ok: true, erledigt: true }; // schon von jemand anderem erledigt
-      if (!((rang_(b) >= 3 && personSichtbar_(b, z)) || txt_(z.eingeladen_von) === txt_(b.benutzer_id))) throw new Error('Keine Berechtigung.');
-      setzen_(t, z, 'aktiv', ja ? 'JA' : 'NEIN');
-    } else if (p.typ === 'bon') {
+    if (p.typ === 'bon') {
       const f = bonZeile_(p.id);
       if (!f) throw new Error('Nicht gefunden.');
       const z = f.z,
         t = f.vk;
-      standPruefen_(b, z.stand_id);
+      standPruefen_(b, z.stand_id, 'bons');
       geschrieben_ = true;
-      if (p.aktion2 === 'freigeben') freigebenHeute_(b, txt_(z.benutzer_id), txt_(z.stand_id));
-      else if (p.aktion2 === 'sperren') aushilfeSperren_(b, txt_(z.benutzer_id), txt_(z.stand_id), txt_(p.id));
-      else if (ja) {
+      if (ja) {
         setzen_(t, z, 'bestaetigt_von', txt_(b.benutzer_id));
         setzen_(t, z, 'bestaetigt_am', new Date());
       } else {
@@ -2509,7 +2212,7 @@ function hinweisAktion_(p) {
       }
     } else if (p.typ === 'ausverkauft') {
       const parts = txt_(p.id).split('|');
-      standPruefen_(b, parts[0]);
+      if (!standAendern_(b, parts[0])) throw new Error('Keine Berechtigung für diesen Stand.');
       const t = tab_('Verfügbarkeit');
       const z = t.zeilen.filter(function (x) {
         return txt_(x.stand_id) === parts[0] && txt_(x.produkt_id) === parts[1];
@@ -2521,52 +2224,8 @@ function hinweisAktion_(p) {
         setzen_(t, z, 'geaendert_von', txt_(b.benutzer_id));
         setzen_(t, z, 'geaendert_am', new Date());
       }
-    } else if (p.typ === 'schicht' || p.typ === 'verknuepfung') {
-      const t = tab_('Schichten');
-      const z = t.zeilen.filter(function (x) {
-        return txt_(x.schicht_id) === txt_(p.id);
-      })[0];
-      if (!z) return { ok: true, erledigt: true };
-      standPruefen_(b, z.stand_id);
-      if (p.typ === 'schicht' && txt_(z.status) !== 'vorgeschlagen') return { ok: true, erledigt: true };
-      if (p.typ === 'verknuepfung' && txt_(z.status) !== 'verknuepfung') return { ok: true, erledigt: true };
-      const s = stand_(z.stand_id),
-        info = kurzTag_(z.datum) + ' ' + uhr_(z.von) + '–' + uhr_(z.bis) + ' · ' + txt_(z.aufgabe) + (s ? ' · ' + txt_(s.name) : '');
-      if (ja) {
-        ueberschneidungPruefen_(z.benutzer_id, tag_(z.datum), uhr_(z.von), uhr_(z.bis), [z.schicht_id, z.ersetzt]);
-        const altId = txt_(z.ersetzt);
-        setzen_(t, z, 'status', 'geplant');
-        setzen_(t, z, 'ersetzt', '');
-        const alt = altId
-          ? t.zeilen.filter(function (x) {
-              return txt_(x.schicht_id) === altId;
-            })[0]
-          : null;
-        if (alt) loeschen_(t, alt);
-        if (txt_(z.benutzer_id) !== txt_(b.benutzer_id))
-          nachricht_(txt_(z.benutzer_id), altId ? 'Wechsel bestätigt' : ja_(z.anfrage) ? 'Zugang bestätigt' : 'Schicht bestätigt', info, b);
-      } else if (p.typ === 'schicht') {
-        setzen_(t, z, 'status', 'abgelehnt');
-        if (txt_(z.benutzer_id) !== txt_(b.benutzer_id))
-          nachricht_(txt_(z.benutzer_id), txt_(z.ersetzt) ? 'Wechsel abgelehnt' : 'Schicht abgelehnt', info, b);
-      } else {
-        setzen_(t, z, 'benutzer_id', '');
-        setzen_(t, z, 'status', 'geplant');
-      }
-    } else if (p.typ === 'schichtloeschen') {
-      const t = tab_('Schichten');
-      const z = t.zeilen.filter(function (x) {
-        return txt_(x.schicht_id) === txt_(p.id);
-      })[0];
-      if (!z || !ja_(z.loeschen)) return { ok: true, erledigt: true };
-      standPruefen_(b, z.stand_id);
-      const s = stand_(z.stand_id),
-        info = kurzTag_(z.datum) + ' ' + uhr_(z.von) + '–' + uhr_(z.bis) + ' · ' + txt_(z.aufgabe) + (s ? ' · ' + txt_(s.name) : '');
-      if (txt_(z.benutzer_id) !== txt_(b.benutzer_id)) nachricht_(txt_(z.benutzer_id), ja ? 'Schicht gelöscht' : 'Schicht bleibt', info, b);
-      if (ja) loeschen_(t, z);
-      else setzen_(t, z, 'loeschen', '');
     } else if (p.typ === 'produkt') {
-      if (rang_(b) < 3) throw new Error('Keine Berechtigung.');
+      if (rechte_(b).produkte !== 'verwalten') throw new Error('Keine Berechtigung.');
       const t = tab_('Produkte');
       const z = t.zeilen.filter(function (x) {
         return txt_(x.produkt_id) === txt_(p.id);
@@ -2580,7 +2239,7 @@ function hinweisAktion_(p) {
       })[0];
       if (!z) throw new Error('Nicht gefunden.');
       if (!txt_(z.offen_am)) return { ok: true, erledigt: true };
-      if (!(rang_(b) >= 3 || (txt_(z.verantwortlich_id) === txt_(b.benutzer_id) && txt_(z.offen_preis) === '')))
+      if (!(rechte_(b).produkte === 'verwalten' || (txt_(z.verantwortlich_id) === txt_(b.benutzer_id) && txt_(z.offen_preis) === '')))
         throw new Error('Keine Berechtigung.');
       if (ja) {
         if (txt_(z.offen_bild)) setzen_(t, z, 'bild', txt_(z.offen_bild));
@@ -2598,7 +2257,7 @@ function hinweisAktion_(p) {
         return txt_(x.rm_id) === txt_(p.id);
       })[0];
       if (!z) throw new Error('Nicht gefunden.');
-      if (rang_(b) < 4) throw new Error('Keine Berechtigung.');
+      if (!admin_(b)) throw new Error('Keine Berechtigung.');
       const st = ja ? 'erledigt' : 'in Arbeit';
       if (txt_(z.benutzer_id) !== txt_(b.benutzer_id)) nachricht_(txt_(z.benutzer_id), 'Rückmeldung: ' + st, txt_(z.text).slice(0, 120), b);
       setzen_(t, z, 'status', st);
@@ -2713,7 +2372,9 @@ function leuteVon_(art, ref) {
       set[txt_(z.benutzer_id)] = true;
   });
   tab_('Schichten').zeilen.forEach(function (z) {
-    if (txt_(z.benutzer_id) && staende.indexOf(txt_(z.stand_id)) >= 0) set[txt_(z.benutzer_id)] = true;
+    if (!txt_(z.benutzer_id)) return;
+    if (txt_(z.stand_id) ? staende.indexOf(txt_(z.stand_id)) >= 0 : art === 'markt' && schichtMarkt_(z) === txt_(ref))
+      set[txt_(z.benutzer_id)] = true;
   });
   tab_('Checklisten').zeilen.forEach(function (z) {
     if (
@@ -2726,9 +2387,16 @@ function leuteVon_(art, ref) {
   return set;
 }
 /* Schreiben: Admins an alle; Markt- und Standverantwortliche an die Leute ihres Markts/Stands */
+function nachrichtZielErlaubt_(b, ziel) {
+  if (admin_(b)) return true;
+  if (!kann_(b, 'nachrichten')) return false;
+  if (ziel.art === 'stand') return standAendern_(b, ziel.wert);
+  if (ziel.art === 'markt') return marktAendern_(b, ziel.wert);
+  return false;
+}
 function nachrichtSenden_(p) {
-  const b = auth_(p, 2);
-  const admin = rang_(b) >= 4;
+  const b = auth_(p);
+  const admin = admin_(b);
   const titel = txt_(p.titel),
     text = txt_(p.text).slice(0, 2000);
   if (!titel) throw new Error('Betreff fehlt.');
@@ -2740,10 +2408,7 @@ function nachrichtSenden_(p) {
     return txt_(z.benutzer_id);
   });
   let ids;
-  if (!admin) {
-    if (['stand', 'markt'].indexOf(ziel.art) < 0 || !verantwortlich_(b, ziel.art, ziel.wert))
-      throw new Error('Nur an die Leute deines Markts oder Stands.');
-  }
+  if (!admin && !nachrichtZielErlaubt_(b, ziel)) throw new Error('Nur an die Leute deines Markts oder Stands.');
   if (ziel.art === 'rolle')
     ids = personen
       .filter(function (z) {
@@ -2809,9 +2474,9 @@ function nachrichtFoto_(d) {
 }
 /* Leute zur Auswahl beim Schreiben */
 function empfaenger_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const ziel = p.ziel || {};
-  if (rang_(b) < 4 && !(['stand', 'markt'].indexOf(ziel.art) >= 0 && verantwortlich_(b, ziel.art, ziel.wert))) throw new Error('Keine Berechtigung.');
+  if (!nachrichtZielErlaubt_(b, ziel)) throw new Error('Keine Berechtigung.');
   const set = ziel.art === 'stand' || ziel.art === 'markt' ? leuteVon_(ziel.art, ziel.wert) : null;
   return {
     ok: true,
@@ -2839,7 +2504,7 @@ function nachrichtBild_(p) {
     return txt_(x.nachricht_id) === txt_(p.id);
   })[0];
   if (!z || !txt_(z.bild)) throw new Error('Kein Foto.');
-  if (txt_(z.an) !== txt_(b.benutzer_id) && rang_(b) < 4) throw new Error('Keine Berechtigung.');
+  if (txt_(z.an) !== txt_(b.benutzer_id) && !admin_(b)) throw new Error('Keine Berechtigung.');
   const f = ordnerListe_(einstellungen_().nachricht_ordner_id)[txt_(z.bild)];
   if (!f) throw new Error('Foto nicht gefunden.');
   const blob = DriveApp.getFileById(f.id).getBlob();
@@ -2874,7 +2539,7 @@ function vorschlagEntscheiden_(b, id, ja) {
     d = JSON.parse(txt_(z.daten) || '{}'),
     von = benutzer_(z.von);
   const darf =
-    an[0] === 'benutzer' ? an[1] === txt_(b.benutzer_id) || rang_(b) >= 4 : an[0] === 'stand' ? standAendern_(b, an[1]) : marktAendern_(b, an[1]);
+    an[0] === 'benutzer' ? an[1] === txt_(b.benutzer_id) || admin_(b) : an[0] === 'stand' ? standAendern_(b, an[1]) : marktAendern_(b, an[1]);
   if (!darf) throw new Error('Keine Berechtigung.');
   if (ja) {
     if (txt_(z.art) === 'stand') standUebernehmen_(d.stand, b);
@@ -2891,7 +2556,7 @@ function vorschlagEntscheiden_(b, id, ja) {
    =================================================================== */
 /* Auswertung eines Markts: Summen je Tag, Stand und Produkt; Pfand nur als Differenz */
 function auswertung_(p) {
-  const b = auth_(p, 3);
+  const b = auth_(p, 'auswertung');
   const maerkte = tab_('Märkte')
     .zeilen.filter(function (z) {
       return txt_(z.markt_id) && gleicheGruppe_(b, z.gruppe_id);
@@ -2956,7 +2621,8 @@ function auswertung_(p) {
    Personen verwalten
    =================================================================== */
 function benutzerListe_(p) {
-  const ich = auth_(p, 3);
+  const ich = auth_(p);
+  if (!(kann_(ich, 'vergeben') || kann_(ich, 'einladen') || admin_(ich))) throw new Error('Keine Berechtigung.');
   const zust = {},
     plan = {},
     prod = {},
@@ -2969,7 +2635,7 @@ function benutzerListe_(p) {
     const id = txt_(z.benutzer_id);
     if (!id) return;
     aktiv[id] = true;
-    (plan[id] = plan[id] || {})[txt_(z.stand_id)] = true;
+    (plan[id] = plan[id] || {})[txt_(z.stand_id) || schichtMarkt_(z)] = true;
   });
   tab_('Produkte').zeilen.forEach(function (z) {
     const id = txt_(z.verantwortlich_id);
@@ -2987,6 +2653,7 @@ function benutzerListe_(p) {
       .map(function (z) {
         const id = txt_(z.benutzer_id);
         return Object.assign(benutzerInfo_(z), {
+          bearbeitbar: personBearbeitbar_(ich, z),
           pin: !!txt_(z.pin_hash),
           zust: zust[id] || [],
           plan: Object.keys(plan[id] || {}),
@@ -2997,7 +2664,7 @@ function benutzerListe_(p) {
   };
 }
 function benutzerLoeschen_(p) {
-  const b = auth_(p, 3);
+  const b = auth_(p, 'admin');
   return sperre_(function () {
     const t = tab_('Benutzer');
     const z = t.zeilen.filter(function (x) {
@@ -3005,11 +2672,10 @@ function benutzerLoeschen_(p) {
     })[0];
     if (!z) throw new Error('Person nicht gefunden.');
     if (txt_(z.benutzer_id) === txt_(b.benutzer_id)) throw new Error('Nicht bei dir selbst.');
-    if (rang_(b) < 4 && (rang_(z) >= 3 || !personSichtbar_(b, z))) throw new Error('Keine Berechtigung.');
     if (
-      rolle_(z) === 'Admin' &&
+      admin_(z) &&
       t.zeilen.filter(function (x) {
-        return rolle_(x) === 'Admin' && status_(x) === 'aktiv' && !ja_(x.entfernt);
+        return admin_(x) && status_(x) === 'aktiv' && !ja_(x.entfernt);
       }).length <= 1
     )
       throw new Error('Es muss mindestens einen Admin geben.');
@@ -3048,33 +2714,50 @@ function benutzerLoeschen_(p) {
   });
 }
 
+/* Personen & Rechte: wer „Rechte vergeben“ hat, bearbeitet Personen mit höchstens den eigenen Rechten */
+function personBearbeitbar_(b, z) {
+  if (txt_(z.benutzer_id) === txt_(b.benutzer_id)) return admin_(b);
+  if (!personSichtbar_(b, z)) return false;
+  return admin_(b) || (kann_(b, 'vergeben') && rechteTeilmenge_(rechte_(z), rechte_(b)));
+}
 function benutzerAendern_(p) {
-  const admin = auth_(p, 3);
+  const admin = auth_(p);
   return sperre_(function () {
     const t = tab_('Benutzer');
     const z = t.zeilen.filter(function (x) {
       return txt_(x.benutzer_id) === txt_(p.ziel_id);
     })[0];
     if (!z) throw new Error('Person nicht gefunden.');
-    const istAdmin = rang_(admin) >= 4;
-    if (!istAdmin && (rang_(z) >= 3 || !personSichtbar_(admin, z))) throw new Error('Keine Berechtigung.');
+    const istAdmin = admin_(admin);
     const adminsAktiv = t.zeilen.filter(function (x) {
-      return rolle_(x) === 'Admin' && status_(x) === 'aktiv';
+      return admin_(x) && status_(x) === 'aktiv';
     }).length;
-    const letzterAdmin = rolle_(z) === 'Admin' && status_(z) === 'aktiv' && adminsAktiv <= 1;
-    if (p.rolle) {
-      if (!RANG[p.rolle]) throw new Error('Unbekannte Rolle.');
-      if (!istAdmin && RANG[p.rolle] >= 3) throw new Error('Keine Berechtigung.');
-      if (letzterAdmin && p.rolle !== 'Admin') throw new Error('Es muss mindestens einen Admin geben.');
-      if (rolle_(z) !== p.rolle) {
-        nachricht_(txt_(z.benutzer_id), 'Neue Rolle: ' + p.rolle, 'Deine Rolle wurde von ' + name_(admin.name) + ' geändert.', admin);
-        protokoll_('Personen', admin, name_(z.name) + ': Rolle ' + rolle_(z) + ' → ' + p.rolle);
+    const letzterAdmin = admin_(z) && status_(z) === 'aktiv' && adminsAktiv <= 1;
+    if (p.rolle || p.rechte !== undefined || p.status) {
+      if (!personBearbeitbar_(admin, z)) throw new Error('Keine Berechtigung.');
+    }
+    if (p.rolle || p.rechte !== undefined) {
+      const rv = rechteVergeben_(admin, p.rolle || rolle_(z), p.rechte || null);
+      const neu = rv.rechte ? JSON.parse(rv.rechte) : rechteNorm_(VORLAGEN[rv.rolle]);
+      if (letzterAdmin && !neu.admin) throw new Error('Es muss mindestens einen Admin geben.');
+      const vorher = rechte_(z);
+      if (rolle_(z) !== rv.rolle || !rechteGleich_(vorher, neu)) {
+        if (status_(z) === 'aktiv')
+          nachricht_(
+            txt_(z.benutzer_id),
+            'Neue Rechte: ' + rv.rolle + (rv.rechte ? ' (angepasst)' : ''),
+            'Geändert von ' + name_(admin.name) + '.',
+            admin
+          );
+        protokoll_('Personen', admin, name_(z.name) + ': Rolle ' + rolle_(z) + ' → ' + rv.rolle + (rv.rechte ? ' (angepasst)' : ''));
       }
-      setzen_(t, z, 'rolle', p.rolle);
+      setzen_(t, z, 'rolle', rv.rolle);
+      setzen_(t, z, 'rechte', rv.rechte);
     }
     if (p.status) {
       if (txt_(z.benutzer_id) === txt_(admin.benutzer_id) && p.status !== 'aktiv') throw new Error('Nicht bei dir selbst.');
       if (letzterAdmin && p.status !== 'aktiv') throw new Error('Es muss mindestens einen Admin geben.');
+      if (status_(z) === 'eingeladen') throw new Error('Noch nicht registriert.');
       if (status_(z) === 'gesperrt' && p.status === 'aktiv') nachricht_(txt_(z.benutzer_id), 'Zugang freigegeben', '', admin);
       if (status_(z) !== p.status) protokoll_('Personen', admin, name_(z.name) + ': ' + (p.status === 'aktiv' ? 'freigegeben' : 'gesperrt'));
       setzen_(t, z, 'aktiv', p.status === 'aktiv' ? 'JA' : 'NEIN');
@@ -3118,7 +2801,7 @@ function benutzerAendern_(p) {
    Produkte, Kategorien, Preise
    =================================================================== */
 function produkteAdmin_(p) {
-  auth_(p, 2);
+  auth_(p);
   const namen = namen_();
   return {
     ok: true,
@@ -3209,7 +2892,7 @@ function produktDateien_(p) {
 }
 function produktSpeichern_(p) {
   const b = auth_(p);
-  const marktleitung = rang_(b) >= 3;
+  const marktleitung = rechte_(b).produkte === 'verwalten';
   const d = p.produkt || {};
   produktDateien_(p);
   return sperre_(function () {
@@ -3224,9 +2907,9 @@ function produktSpeichern_(p) {
       if (!z && p.neu && /^P[A-Z0-9]{4,16}$/.test(txt_(d.produkt_id))) neuId = txt_(d.produkt_id);
       else if (!z) throw new Error('Produkt nicht gefunden.');
     }
-    if (!marktleitung && !z) throw new Error('Neue Produkte legt die Marktleitung an.');
+    if (!marktleitung && !z) throw new Error('Keine Berechtigung für neue Produkte.');
     const istVerantwortlich = z && txt_(z.verantwortlich_id) === txt_(b.benutzer_id);
-    if (!marktleitung && !istVerantwortlich && rang_(b) < 2) throw new Error('Keine Berechtigung.');
+    if (!marktleitung && !istVerantwortlich && !rechte_(b).produkte) throw new Error('Keine Berechtigung.');
     const id = z ? txt_(z.produkt_id) : neuId || neueId_(t, 'produkt_id', 'P');
     const info = (Array.isArray(d.info_dateien) ? d.info_dateien : [])
       .map(txt_)
@@ -3236,7 +2919,7 @@ function produktSpeichern_(p) {
     const inhalt = { beschreibung: txt_(d.beschreibung), info_dateien: info.join(';') };
     if (bild) inhalt.bild = bild;
     // Bild und Beschreibung: Produktverantwortliche und Admins direkt, andere Leitungen als Vorschlag
-    if (!marktleitung && !istVerantwortlich && rang_(b) < 4) {
+    if (!marktleitung && !istVerantwortlich && !admin_(b)) {
       const geaendert = bild || inhalt.beschreibung !== txt_(z.beschreibung) || inhalt.info_dateien !== txt_(z.info_dateien);
       if (!geaendert) return { ok: true, produkt_id: id };
       setzen_(t, z, 'offen_bild', bild);
@@ -3276,7 +2959,7 @@ function produktSpeichern_(p) {
         suchbegriffe: txt_(d.suchbegriffe).slice(0, 300)
       });
       // Sortierung nur Admins; neue Produkte ans Ende ihrer Kategorie
-      if (rang_(b) >= 4 && d.sortierung !== undefined) werte.sortierung = Number(d.sortierung) || 0;
+      if (admin_(b) && d.sortierung !== undefined) werte.sortierung = Number(d.sortierung) || 0;
       else if (!z)
         werte.sortierung =
           t.zeilen
@@ -3338,12 +3021,9 @@ function produktSpeichern_(p) {
 }
 
 function kategorieSpeichern_(p) {
-  const b = auth_(p, 3);
-  const admin = rang_(b) >= 4;
+  const b = auth_(p, 'admin');
   const neu = txt_(p.kategorie),
     alt = txt_(p.alt);
-  // Marktleitung: neue Kategorien anlegen und Farben ändern; umbenennen nur Admins (gemeinsam für alle Stämme)
-  if (!admin && alt && alt !== neu) throw new Error('Umbenennen nur durch Admins.');
   if (!neu) throw new Error('Name fehlt.');
   if (/[;,]/.test(neu) || neu.toUpperCase() === 'ALLE') throw new Error('Name ungültig.');
   return sperre_(function () {
@@ -3366,10 +3046,6 @@ function kategorieSpeichern_(p) {
       farbe: /^#[0-9a-f]{6}$/i.test(txt_(p.farbe)) ? txt_(p.farbe) : '',
       preis_je_markt: p.preis_je_markt ? 'JA' : 'NEIN'
     };
-    if (!admin && z) {
-      delete werte.sortierung;
-      delete werte.preis_je_markt;
-    }
     protokoll_('Produkte', b, 'Kategorie ' + neu + (z ? (alt !== neu ? ' (vorher ' + alt + ')' : ' geändert') : ' angelegt'));
     if (z)
       Object.keys(werte).forEach(function (k) {
@@ -3401,7 +3077,7 @@ function kategorieSpeichern_(p) {
   });
 }
 function preisSpeichern_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const markt = markt_(p.markt_id);
   if (!markt) throw new Error('Markt nicht gefunden.');
   const staende = tab_('Stände').zeilen.filter(function (s) {
@@ -3412,26 +3088,10 @@ function preisSpeichern_(p) {
     staende.some(function (s) {
       return standAendern_(b, s.stand_id);
     });
+  if (!direkt) throw new Error('Keine Berechtigung.');
   return sperre_(function () {
-    if (direkt) {
-      preisUebernehmen_(b, p.markt_id, p.produkt_id, p.preis);
-      return { ok: true };
-    }
-    const s = staende.filter(function (x) {
-      return txt_(x.stand_id) === txt_(p.stand_id) && standRecht_(b, x.stand_id);
-    })[0];
-    if (!s) throw new Error('Keine Berechtigung.');
-    const pr = tab_('Produkte').zeilen.filter(function (x) {
-      return txt_(x.produkt_id) === txt_(p.produkt_id);
-    })[0];
-    const wert = p.preis === null || p.preis === '' || p.preis === undefined ? 'Standardpreis' : euro_(p.preis).toFixed(2).replace('.', ',') + ' €';
-    return vorschlag_(b, 'preis', txt_(p.markt_id), 'stand:' + txt_(s.stand_id), {
-      titel: 'Preis ' + (pr ? txt_(pr.name) : ''),
-      text: wert + ' · ' + txt_(markt.name),
-      markt_id: txt_(p.markt_id),
-      produkt_id: txt_(p.produkt_id),
-      preis: p.preis
-    });
+    preisUebernehmen_(b, p.markt_id, p.produkt_id, p.preis);
+    return { ok: true };
   });
 }
 function preisUebernehmen_(b, marktId, produktId, preis) {
@@ -3467,17 +3127,15 @@ function preisUebernehmen_(b, marktId, produktId, preis) {
    Märkte, Stände, Zuständigkeiten
    =================================================================== */
 function struktur_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const namen = namen_();
-  const zust = tab_('Zuständigkeiten').zeilen.map(function (z) {
-    return {
-      art: txt_(z.art),
-      ref_id: txt_(z.ref_id),
-      benutzer_id: txt_(z.benutzer_id),
-      name: namen[txt_(z.benutzer_id)] || '',
-      verantwortlich: ja_(z.verantwortlich)
-    };
-  });
+  const zust = tab_('Zuständigkeiten')
+    .zeilen.filter(function (z) {
+      return ja_(z.verantwortlich);
+    })
+    .map(function (z) {
+      return { art: txt_(z.art), ref_id: txt_(z.ref_id), benutzer_id: txt_(z.benutzer_id), name: namen[txt_(z.benutzer_id)] || '' };
+    });
   // Ampel: Checkliste, Verantwortliche, Lücken im Plan am nächsten Standtag
   const ck = {};
   tab_('Checklisten').zeilen.forEach(function (z) {
@@ -3497,11 +3155,12 @@ function struktur_(p) {
         ort: txt_(z.ort),
         datum_von: tag_(z.datum_von),
         datum_bis: tag_(z.datum_bis),
+        zeiten: marktzeiten_(z),
         archiviert: ja_(z.archiviert),
         gruppe_id: txt_(z.gruppe_id),
         recht: marktRecht_(b, z.markt_id),
         aendern: marktAendern_(b, z.markt_id),
-        leitung: zust.filter(function (x) {
+        verantw: zust.filter(function (x) {
           return x.art === 'markt' && x.ref_id === txt_(z.markt_id);
         }),
         check: ck['markt:' + txt_(z.markt_id)] || [0, 0]
@@ -3523,10 +3182,9 @@ function struktur_(p) {
         name: txt_(z.name),
         archiviert: ja_(z.archiviert),
         kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String),
-        standzeiten: standzeiten_(z.standzeiten),
         recht: standRecht_(b, z.stand_id),
         aendern: standAendern_(b, z.stand_id),
-        leitung: zust.filter(function (x) {
+        verantw: zust.filter(function (x) {
           return x.art === 'stand' && x.ref_id === txt_(z.stand_id);
         }),
         check: ck['stand:' + txt_(z.stand_id)] || [0, 0],
@@ -3550,30 +3208,28 @@ function struktur_(p) {
     );
   });
   const out = { ok: true, maerkte: sichtbar, staende: staende };
-  out.personen = tab_('Benutzer')
-    .zeilen.filter(function (z) {
-      return status_(z) === 'aktiv' && !ja_(z.entfernt) && rang_(z) >= 2 && personSichtbar_(b, z);
-    })
-    .map(function (z) {
-      return { benutzer_id: txt_(z.benutzer_id), name: name_(z.name), rolle: rolle_(z), gruppe_id: txt_(z.gruppe_id) };
-    });
   return out;
 }
 /* Nächster Standtag: wie viele Minuten der Standzeit niemand eingeteilt ist */
 function planLuecke_(stand) {
   const h = heute_();
-  const z = standzeiten_(stand.standzeiten).filter(function (x) {
+  const z = standzeiten_(stand).filter(function (x) {
     return x.datum >= h;
   })[0];
   if (!z) return null;
   const a = minuten_(z.von),
     e = minuten_(z.bis);
+  // am Stand oder im Markt ohne Zuordnung eingeteilt
   const bl = tab_('Schichten')
     .zeilen.filter(function (x) {
-      return txt_(x.stand_id) === txt_(stand.stand_id) && tag_(x.datum) === z.datum && txt_(x.status) === 'geplant';
+      return (
+        schichtGilt_(x) &&
+        tag_(x.datum) === z.datum &&
+        (txt_(x.stand_id) ? txt_(x.stand_id) === txt_(stand.stand_id) : schichtMarkt_(x) === txt_(stand.markt_id))
+      );
     })
     .map(function (x) {
-      return [Math.max(a, minuten_(uhr_(x.von))), Math.min(e, minuten_(uhr_(x.bis)))];
+      return ja_(x.ganz) || !uhr_(x.von) ? [a, e] : [Math.max(a, minuten_(uhr_(x.von))), Math.min(e, minuten_(uhr_(x.bis)))];
     })
     .filter(function (x) {
       return x[1] > x[0];
@@ -3591,9 +3247,10 @@ function planLuecke_(stand) {
   return { datum: z.datum, luecke: frei, schichten: bl.length };
 }
 function marktSpeichern_(p) {
-  const b = auth_(p, 3);
+  const b = auth_(p);
   const d = p.markt || {};
   if (!txt_(d.name)) throw new Error('Name fehlt.');
+  if (!(rechte_(b).markt || leitungIrgendwo_(b))) throw new Error('Keine Berechtigung.');
   return sperre_(function () {
     if (txt_(d.markt_id)) {
       const z = markt_(d.markt_id);
@@ -3602,16 +3259,20 @@ function marktSpeichern_(p) {
       if (!marktAendern_(b, d.markt_id))
         return vorschlag_(b, 'markt', txt_(d.markt_id), 'markt:' + txt_(d.markt_id), {
           titel: 'Änderung Markt ' + txt_(z.name),
-          text: aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) + (d.archiviert && !ja_(z.archiviert) ? ' archivieren' : ''),
+          text:
+            aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) +
+            (zeitenGeaendert_(z, marktWerte_(d)) ? ' Zeiten' : '') +
+            (d.archiviert && !ja_(z.archiviert) ? ' archivieren' : ''),
           markt: d
         });
       marktUebernehmen_(d, b);
-      if (rang_(b) >= 4 && d.gruppe_id !== undefined) setzen_(tab_('Märkte'), markt_(d.markt_id), 'gruppe_id', gruppeGueltig_(d.gruppe_id));
+      if (admin_(b) && d.gruppe_id !== undefined) setzen_(tab_('Märkte'), markt_(d.markt_id), 'gruppe_id', gruppeGueltig_(d.gruppe_id));
       return { ok: true, markt_id: txt_(d.markt_id) };
     }
+    if (!rechte_(b).markt) throw new Error('Keine Berechtigung für neue Märkte.');
     const t = tab_('Märkte');
     const id = neueId_(t, 'markt_id', 'MK');
-    const gruppe = rang_(b) >= 4 && d.gruppe_id !== undefined ? gruppeGueltig_(d.gruppe_id) : txt_(b.gruppe_id);
+    const gruppe = admin_(b) && d.gruppe_id !== undefined ? gruppeGueltig_(d.gruppe_id) : txt_(b.gruppe_id);
     anhaengen_(t, [Object.assign({ markt_id: id, gruppe_id: gruppe }, marktWerte_(d))]);
     protokoll_('Märkte', b, txt_(d.name) + ' angelegt');
     verantwortlichSetzen_('markt', id, b.benutzer_id, b.benutzer_id);
@@ -3633,14 +3294,26 @@ function marktWerte_(d) {
   const datum = function (v) {
     return /^\d{4}-\d{2}-\d{2}$/.test(txt_(v)) ? alsText_(txt_(v)) : '';
   };
-  return {
-    name: txt_(d.name),
-    ort: txt_(d.ort),
-    datum_von: datum(d.datum_von),
-    datum_bis: datum(d.datum_bis || d.datum_von),
-    archiviert: d.archiviert ? 'JA' : 'NEIN'
-  };
+  const von = datum(d.datum_von),
+    bis = datum(d.datum_bis || d.datum_von);
+  if (von && bis && tag_(bis) < tag_(von)) throw new Error('Bis liegt vor Von.');
+  const w = { name: txt_(d.name), ort: txt_(d.ort), datum_von: von, datum_bis: bis, archiviert: d.archiviert ? 'JA' : 'NEIN' };
+  if (!Array.isArray(d.zeiten)) return w;
+  w.marktzeiten = d.zeiten
+    .filter(function (x) {
+      const t = txt_(x.datum);
+      return /^\d{4}-\d{2}-\d{2}$/.test(t) && t >= tag_(von) && t <= tag_(bis) && uhr_(x.von) && uhr_(x.bis);
+    })
+    .map(function (x) {
+      if (minuten_(uhr_(x.bis)) <= minuten_(uhr_(x.von))) throw new Error('Zeiten am ' + kurzTag_(x.datum) + ' prüfen.');
+      return txt_(x.datum) + ' ' + uhr_(x.von) + '-' + uhr_(x.bis);
+    })
+    .join('; ');
+  return w;
 }
+const zeitenGeaendert_ = function (z, w) {
+  return w.marktzeiten !== undefined && w.marktzeiten !== txt_(z.marktzeiten);
+};
 function marktUebernehmen_(d, b) {
   const t = tab_('Märkte'),
     z = markt_(d.markt_id);
@@ -3648,6 +3321,7 @@ function marktUebernehmen_(d, b) {
   const w = marktWerte_(d);
   const was =
     aenderungsText_(z, d, ['name', 'ort', 'datum_von', 'datum_bis']) +
+    (zeitenGeaendert_(z, w) ? ' Zeiten' : '') +
     (w.archiviert !== (ja_(z.archiviert) ? 'JA' : 'NEIN') ? (w.archiviert === 'JA' ? ' archiviert' : ' aus Archiv') : '');
   if (was) protokoll_('Märkte', b, txt_(z.name) + ': ' + was);
   Object.keys(w).forEach(function (k) {
@@ -3666,17 +3340,9 @@ function aenderungsText_(alt, neu, felder) {
 }
 
 function standSpeichern_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const d = p.stand || {};
   if (!txt_(d.name)) throw new Error('Name fehlt.');
-  const m = markt_(txt_(d.markt_id) || (stand_(d.stand_id) || {}).markt_id);
-  if (m && !d.archiviert && tag_(m.datum_von) && tag_(m.datum_bis))
-    (Array.isArray(d.standzeiten) ? d.standzeiten : []).forEach(function (x) {
-      if (txt_(x.datum) < tag_(m.datum_von) || txt_(x.datum) > tag_(m.datum_bis))
-        throw new Error(
-          'Standzeit am ' + kurzTag_(x.datum) + ' liegt außerhalb des Markts (' + kurzTag_(m.datum_von) + '–' + kurzTag_(m.datum_bis) + ').'
-        );
-    });
   return sperre_(function () {
     if (txt_(d.stand_id)) {
       const z = stand_(d.stand_id);
@@ -3686,20 +3352,7 @@ function standSpeichern_(p) {
         if (d.archiviert) throw new Error('Archivieren nur durch Marktverantwortliche.');
         d.archiviert = ja_(z.archiviert);
       }
-      if (!standAendern_(b, d.stand_id)) {
-        standPruefen_(b, d.stand_id);
-        const w = standWerte_(d),
-          was = [];
-        if (w.name !== txt_(z.name)) was.push('Name');
-        if (w.standzeiten !== txt_(z.standzeiten)) was.push('Standzeiten');
-        if (w.kategorien !== (txt_(z.kategorien) || 'ALLE')) was.push('Sortiment');
-        if (!was.length) return { ok: true, stand_id: txt_(d.stand_id) };
-        return vorschlag_(b, 'stand', txt_(d.stand_id), 'stand:' + txt_(d.stand_id), {
-          titel: 'Änderung Stand ' + txt_(z.name),
-          text: was.join(', '),
-          stand: d
-        });
-      }
+      if (!standAendern_(b, d.stand_id)) throw new Error('Nur Verantwortliche.');
       standUebernehmen_(d, b);
       return { ok: true, stand_id: txt_(d.stand_id) };
     }
@@ -3713,17 +3366,9 @@ function standSpeichern_(p) {
   });
 }
 function standWerte_(d) {
-  const zeiten = (Array.isArray(d.standzeiten) ? d.standzeiten : [])
-    .filter(function (x) {
-      return /^\d{4}-\d{2}-\d{2}$/.test(txt_(x.datum)) && uhr_(x.von) && uhr_(x.bis);
-    })
-    .map(function (x) {
-      return txt_(x.datum) + ' ' + uhr_(x.von) + '-' + uhr_(x.bis);
-    });
   return {
     name: txt_(d.name),
     kategorien: d.kategorien === 'ALLE' || !Array.isArray(d.kategorien) || !d.kategorien.length ? 'ALLE' : d.kategorien.map(txt_).join(';'),
-    standzeiten: zeiten.join('; '),
     archiviert: d.archiviert ? 'JA' : 'NEIN'
   };
 }
@@ -3734,7 +3379,6 @@ function standUebernehmen_(d, b) {
   const w = standWerte_(d),
     was = [];
   if (w.name !== txt_(z.name)) was.push('Name ' + w.name);
-  if (w.standzeiten !== txt_(z.standzeiten)) was.push('Standzeiten');
   if (w.kategorien !== (txt_(z.kategorien) || 'ALLE')) was.push('Sortiment');
   if (w.archiviert !== (ja_(z.archiviert) ? 'JA' : 'NEIN')) was.push(w.archiviert === 'JA' ? 'archiviert' : 'aus Archiv');
   if (was.length) protokoll_('Stände', b, txt_(z.name) + ': ' + was.join(', '));
@@ -3743,38 +3387,20 @@ function standUebernehmen_(d, b) {
   });
 }
 
-function zustaendigkeit_(p) {
-  const b = auth_(p, 2);
-  const art = p.art === 'markt' ? 'markt' : 'stand';
-  return sperre_(function () {
-    if (art === 'markt' ? !marktAendern_(b, p.ref_id) : !standAendern_(b, p.ref_id)) throw new Error('Nur Verantwortliche.');
-    const ziel = benutzer_(p.ziel_id);
-    if (!ziel) throw new Error('Person nicht gefunden.');
-    if (rang_(ziel) < (art === 'markt' ? 3 : 2)) throw new Error('Person hat nicht die nötige Rolle.');
-    const t = tab_('Zuständigkeiten');
-    const z = t.zeilen.filter(function (x) {
-      return txt_(x.art) === art && txt_(x.ref_id) === txt_(p.ref_id) && txt_(x.benutzer_id) === txt_(p.ziel_id);
-    })[0];
-    if (p.an && !z)
-      anhaengen_(t, [{ art: art, ref_id: p.ref_id, benutzer_id: p.ziel_id, erstellt_von: txt_(b.benutzer_id), erstellt_am: new Date() }]);
-    if (!p.an && z) {
-      if (ja_(z.verantwortlich)) throw new Error('Verantwortliche zuerst über „Verantwortung“ ändern.');
-      loeschen_(t, z);
-    }
-    return { ok: true };
-  });
-}
-
 /* ===================================================================
    Verantwortliche je Stand und Markt (höchstens zwei)
    =================================================================== */
 function verantwortung_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const art = p.art === 'markt' ? 'markt' : 'stand',
     ref = txt_(p.ref_id);
   const obj = art === 'stand' ? stand_(ref) : markt_(ref);
   if (!obj) throw new Error('Nicht gefunden.');
-  const hoeher = art === 'stand' ? rang_(b) >= 3 : rang_(b) >= 4;
+  // Höher: Recht für alle Stände bzw. Märkte der Gruppe (Stand auch über den Markt)
+  const hoeher =
+    art === 'stand'
+      ? (rechte_(b).stand === 'alle' && gleicheGruppe_(b, gruppeStand_(ref))) || marktAendern_(b, obj.markt_id)
+      : rechte_(b).markt === 'alle' && gleicheGruppe_(b, gruppeMarkt_(ref));
   const ich = verantwortlich_(b, art, ref);
   if (!ich && !hoeher) throw new Error('Nur Verantwortliche.');
   return sperre_(function () {
@@ -3796,7 +3422,6 @@ function verantwortung_(p) {
     }
     const ziel = benutzer_(p.ziel_id);
     if (!ziel || status_(ziel) !== 'aktiv') throw new Error('Person nicht gefunden.');
-    if (rang_(ziel) < (art === 'markt' ? 3 : 2)) throw new Error('Person hat nicht die nötige Rolle.');
     if (liste.indexOf(txt_(ziel.benutzer_id)) >= 0) throw new Error('Ist schon verantwortlich.');
     const abgeben = p.modus === 'abgeben' && ich;
     if (!abgeben && liste.length >= 2) throw new Error('Höchstens zwei Verantwortliche.');
@@ -3870,8 +3495,8 @@ function startDatum_(art, ref) {
     const m = markt_(ref);
     return m ? tag_(m.datum_von) : '';
   }
-  const z = standzeiten_((stand_(ref) || {}).standzeiten)[0];
-  return z ? z.datum : '';
+  const s = stand_(ref);
+  return s ? startDatum_('markt', s.markt_id) : '';
 }
 function plusTage_(datum, n) {
   return datum ? tag_(new Date(new Date(datum + 'T12:00:00').getTime() + n * 864e5)) : '';
@@ -3886,7 +3511,7 @@ function checklistenFuer_(b) {
       return !!s && !ja_(s.archiviert) && standRecht_(b, z.ref_id);
     }
     const m = markt_(z.ref_id);
-    return !!m && !ja_(m.archiviert) && (marktRecht_(b, z.ref_id) || zustaendig_(b, 'markt', z.ref_id));
+    return !!m && !ja_(m.archiviert) && marktRecht_(b, z.ref_id);
   };
   return tab_('Checklisten')
     .zeilen.filter(function (z) {
@@ -3916,7 +3541,7 @@ function checkpunkt_(id) {
   );
 }
 function checkpunktSpeichern_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const d = p.punkt || {};
   const art = d.art === 'markt' ? 'markt' : 'stand';
   if (!checkAendern_(b, art, d.ref_id)) throw new Error('Nur Verantwortliche.');
@@ -3963,7 +3588,7 @@ function checkpunktSpeichern_(p) {
   });
 }
 function checkpunktLoeschen_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   return sperre_(function () {
     const z = checkpunkt_(p.punkt_id);
     if (!z) return { ok: true };
@@ -3973,7 +3598,7 @@ function checkpunktLoeschen_(p) {
   });
 }
 function checkpunktHaken_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   return sperre_(function () {
     const t = tab_('Checklisten'),
       z = checkpunkt_(p.punkt_id);
@@ -4005,10 +3630,10 @@ function vorlagenFuer_(b) {
     });
 }
 function vorlageSpeichern_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const d = p.vorlage || {};
   const typ = d.typ === 'global' ? 'global' : 'individuell';
-  if (typ === 'global' && rang_(b) < 3) throw new Error('Globale Vorlagen pflegt die Marktleitung.');
+  if (typ === 'global' && !rechte_(b).markt) throw new Error('Globale Vorlagen pflegt, wer Märkte einrichtet.');
   if (!txt_(d.name)) throw new Error('Name fehlt.');
   const punkte = (Array.isArray(d.punkte) ? d.punkte : [])
     .filter(function (x) {
@@ -4022,7 +3647,7 @@ function vorlageSpeichern_(p) {
     let z = t.zeilen.filter(function (x) {
       return txt_(x.vorlage_id) === txt_(d.vorlage_id);
     })[0];
-    if (z && !(txt_(z.besitzer) === txt_(b.benutzer_id) || (txt_(z.typ) === 'global' && rang_(b) >= 3))) throw new Error('Keine Berechtigung.');
+    if (z && !(txt_(z.besitzer) === txt_(b.benutzer_id) || (txt_(z.typ) === 'global' && rechte_(b).markt))) throw new Error('Keine Berechtigung.');
     const werte = {
       name: txt_(d.name),
       typ: typ,
@@ -4046,21 +3671,21 @@ function vorlageSpeichern_(p) {
   });
 }
 function vorlageLoeschen_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   return sperre_(function () {
     const t = tab_('Vorlagen');
     const z = t.zeilen.filter(function (x) {
       return txt_(x.vorlage_id) === txt_(p.vorlage_id);
     })[0];
     if (!z) return { ok: true };
-    if (!(txt_(z.besitzer) === txt_(b.benutzer_id) || (txt_(z.typ) === 'global' && rang_(b) >= 3 && gleicheGruppe_(b, z.gruppe_id))))
+    if (!(txt_(z.besitzer) === txt_(b.benutzer_id) || (txt_(z.typ) === 'global' && rechte_(b).markt && gleicheGruppe_(b, z.gruppe_id))))
       throw new Error('Keine Berechtigung.');
     loeschen_(t, z);
     return { ok: true };
   });
 }
 function vorlageAnwenden_(p) {
-  const b = auth_(p, 2);
+  const b = auth_(p);
   const art = p.art === 'markt' ? 'markt' : 'stand';
   if (!checkAendern_(b, art, p.ref_id)) throw new Error('Nur Verantwortliche.');
   const alle = vorlagenFuer_(b);
@@ -4109,7 +3734,8 @@ function vorlageAnwenden_(p) {
    Markt kopieren (ohne Personalplan)
    =================================================================== */
 function marktKopieren_(p) {
-  const b = auth_(p, 3);
+  const b = auth_(p);
+  if (!rechte_(b).markt) throw new Error('Keine Berechtigung.');
   const alt = markt_(p.markt_id);
   if (!alt) throw new Error('Markt nicht gefunden.');
   if (!gleicheGruppe_(b, alt.gruppe_id)) throw new Error('Keine Berechtigung.');
@@ -4123,6 +3749,11 @@ function marktKopieren_(p) {
       ck = tab_('Checklisten'),
       pr = tab_('Preise');
     const mid = neueId_(mt, 'markt_id', 'MK');
+    const zeiten = marktzeiten_(alt)
+      .map(function (z) {
+        return plusTage_(z.datum, versatz) + ' ' + z.von + '-' + z.bis;
+      })
+      .join('; ');
     anhaengen_(mt, [
       {
         markt_id: mid,
@@ -4130,6 +3761,7 @@ function marktKopieren_(p) {
         ort: txt_(alt.ort),
         datum_von: alsText_(txt_(p.datum_von)),
         datum_bis: alsText_(plusTage_(tag_(alt.datum_bis) || altStart, versatz) || txt_(p.datum_von)),
+        marktzeiten: zeiten,
         archiviert: 'NEIN',
         gruppe_id: txt_(alt.gruppe_id)
       }
@@ -4172,14 +3804,7 @@ function marktKopieren_(p) {
       })
       .forEach(function (x) {
         const sid = neueId_(st, 'stand_id', 'S');
-        const zeiten = standzeiten_(x.standzeiten)
-          .map(function (z) {
-            return plusTage_(z.datum, versatz) + ' ' + z.von + '-' + z.bis;
-          })
-          .join('; ');
-        anhaengen_(st, [
-          { stand_id: sid, markt_id: mid, name: txt_(x.name), kategorien: txt_(x.kategorien), standzeiten: zeiten, archiviert: 'NEIN' }
-        ]);
+        anhaengen_(st, [{ stand_id: sid, markt_id: mid, name: txt_(x.name), kategorien: txt_(x.kategorien), archiviert: 'NEIN' }]);
         zt.zeilen
           .filter(function (z) {
             return txt_(z.art) === 'stand' && txt_(z.ref_id) === txt_(x.stand_id);
@@ -4217,10 +3842,10 @@ function marktKopieren_(p) {
 /* ===================================================================
    Einstellungen, Rückmeldungen, Bons
    =================================================================== */
-const EINSTELLBAR = ['app_titel', 'verein', 'schnellbetraege', 'storno_anzahl', 'abgleich_sekunden', 'benachrichtigung_email', 'aufgaben'];
+const EINSTELLBAR = ['app_titel', 'verein', 'schnellbetraege', 'storno_anzahl', 'abgleich_sekunden', 'benachrichtigung_email'];
 /* ---------- Gruppierungen (Stämme) ---------- */
 function gruppeSpeichern_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   const name = name_(p.name);
   if (name.length < 2) throw new Error('Name fehlt.');
   return sperre_(function () {
@@ -4246,7 +3871,7 @@ function gruppeSpeichern_(p) {
   });
 }
 function gruppeLoeschen_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   return sperre_(function () {
     const t = tab_('Gruppen'),
       id = txt_(p.gruppe_id);
@@ -4275,19 +3900,18 @@ function gruppeWaehlen_(p) {
   return sperre_(function () {
     const t = tab_('Benutzer'),
       z = benutzer_(b.benutzer_id);
-    if (txt_(z.gruppe_id) && rang_(z) < 4) throw new Error('Zuordnung ändern nur Admins.');
+    if (txt_(z.gruppe_id) && !admin_(z)) throw new Error('Zuordnung ändern nur Admins.');
     setzen_(t, z, 'gruppe_id', g);
     return { ok: true, benutzer: benutzerInfo_(z) };
   });
 }
 function einstellungenAdmin_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   const e = einstellungen_(),
     out = {};
   EINSTELLBAR.forEach(function (k) {
     out[k] = txt_(e[k]).charAt(0) === '[' ? '' : txt_(e[k]);
   });
-  if (!out.aufgaben) out.aufgaben = aufgaben_().join(';');
   if (!out.schnellbetraege) out.schnellbetraege = betraege_('').join(';');
   const zahl = {};
   tab_('Benutzer').zeilen.forEach(function (z) {
@@ -4306,7 +3930,7 @@ function einstellungenAdmin_(p) {
   };
 }
 function einstellungenSpeichern_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   const d = p.einstellungen || {};
   if (d.schnellbetraege !== undefined && !/^\s*\d+([.,]\d{1,2})?(\s*;\s*\d+([.,]\d{1,2})?)*\s*$/.test(txt_(d.schnellbetraege)))
     throw new Error('Schnelltasten: z. B. 0,5;1;2;5;10;20;50');
@@ -4317,7 +3941,7 @@ function einstellungenSpeichern_(p) {
   return { ok: true };
 }
 function rueckmeldungenListe_(p) {
-  const b = auth_(p, 4);
+  const b = auth_(p, 'admin');
   const namen = namen_(),
     staende = {};
   tab_('Stände').zeilen.forEach(function (z) {
@@ -4327,7 +3951,7 @@ function rueckmeldungenListe_(p) {
     ok: true,
     rueckmeldungen: tab_('Rückmeldungen')
       .zeilen.filter(function (z) {
-        return txt_(z.rm_id) && (rang_(b) >= 4 || standRecht_(b, z.stand_id));
+        return txt_(z.rm_id) && (admin_(b) || standRecht_(b, z.stand_id));
       })
       .map(function (z) {
         return {
@@ -4349,35 +3973,35 @@ function rueckmeldungenListe_(p) {
   };
 }
 function rmBild_(p) {
-  const b = auth_(p, 4);
+  const b = auth_(p, 'admin');
   const z = tab_('Rückmeldungen').zeilen.filter(function (x) {
     return txt_(x.rm_id) === txt_(p.rm_id);
   })[0];
   if (!z || !txt_(z.bild)) throw new Error('Kein Foto.');
-  if (!(rang_(b) >= 4 || standRecht_(b, z.stand_id))) throw new Error('Keine Berechtigung.');
+  if (!(admin_(b) || standRecht_(b, z.stand_id))) throw new Error('Keine Berechtigung.');
   const f = ordnerListe_(einstellungen_().rueckmeldung_ordner_id)[txt_(z.bild)];
   if (!f) throw new Error('Foto nicht gefunden.');
   const blob = DriveApp.getFileById(f.id).getBlob();
   return { ok: true, mime: blob.getContentType() || 'image/jpeg', data: Utilities.base64Encode(blob.getBytes()) };
 }
 function rueckmeldungStatus_(p) {
-  const b = auth_(p, 4);
+  const b = auth_(p, 'admin');
   if (['neu', 'in Arbeit', 'erledigt'].indexOf(p.status) < 0) throw new Error('Status ungültig.');
   const t = tab_('Rückmeldungen');
   const z = t.zeilen.filter(function (x) {
     return txt_(x.rm_id) === txt_(p.rm_id);
   })[0];
   if (!z) throw new Error('Nicht gefunden.');
-  if (!(rang_(b) >= 4 || standRecht_(b, z.stand_id))) throw new Error('Keine Berechtigung.');
-  if (txt_(z.benutzer_id) === txt_(b.benutzer_id) && rang_(b) < 4) throw new Error('Eigene Rückmeldungen bearbeitet ein Admin.');
+  if (!(admin_(b) || standRecht_(b, z.stand_id))) throw new Error('Keine Berechtigung.');
+  if (txt_(z.benutzer_id) === txt_(b.benutzer_id) && !admin_(b)) throw new Error('Eigene Rückmeldungen bearbeitet ein Admin.');
   if (txt_(z.status) !== p.status && txt_(z.benutzer_id) !== txt_(b.benutzer_id))
     nachricht_(txt_(z.benutzer_id), 'Rückmeldung: ' + p.status, txt_(z.text).slice(0, 120), b);
   setzen_(t, z, 'status', p.status);
   return { ok: true };
 }
 function bonsListe_(p) {
-  const b = auth_(p, 2);
-  standPruefen_(b, p.stand_id);
+  const b = auth_(p);
+  standPruefen_(b, p.stand_id, 'bons');
   const tag = /^\d{4}-\d{2}-\d{2}$/.test(txt_(p.datum)) ? txt_(p.datum) : heute_();
   const namen = namen_(),
     pos = {},
@@ -4390,7 +4014,19 @@ function bonsListe_(p) {
   return {
     ok: true,
     datum: tag,
-    bons: spaltenLesen_(kopf_('Verkäufe'), ['bon_id', 'zeit', 'stand_id', 'benutzer_id', 'summe', 'status', 'art', 'hinweis', 'bestaetigt_am'])
+    bons: spaltenLesen_(kopf_('Verkäufe'), [
+      'bon_id',
+      'zeit',
+      'stand_id',
+      'benutzer_id',
+      'summe',
+      'status',
+      'art',
+      'hinweis',
+      'bestaetigt_am',
+      'storniert_von',
+      'storniert_am'
+    ])
       .filter(function (z) {
         return tag_(z.zeit) === tag && txt_(z.stand_id) === txt_(p.stand_id);
       })
@@ -4406,7 +4042,9 @@ function bonsListe_(p) {
           bestaetigt: !!txt_(z.bestaetigt_am),
           positionen: (pos[txt_(z.bon_id)] || []).join(', '),
           pos: posL[txt_(z.bon_id)] || [],
-          benutzer_id: txt_(z.benutzer_id)
+          benutzer_id: txt_(z.benutzer_id),
+          storniert_von: namen[txt_(z.storniert_von)] || '',
+          storniert_am: txt_(z.storniert_am) ? iso_(z.storniert_am) : ''
         };
       })
       .sort(function (a, c) {
@@ -4444,7 +4082,7 @@ function protokoll_(kategorie, b, text) {
   }
 }
 function protokollListe_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   const namen = namen_();
   return {
     ok: true,
@@ -4465,7 +4103,7 @@ function protokollListe_(p) {
    Lasttest (Admin): Schreiben wie ein Bon, Lesen wie ein Abgleich
    =================================================================== */
 function lasttest_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   if (p.modus === 'leeren') {
     const sh = SpreadsheetApp.getActive().getSheetByName('Lasttest');
     if (sh) SpreadsheetApp.getActive().deleteSheet(sh);
@@ -4488,7 +4126,7 @@ function lasttest_(p) {
    und erledigte Kleinigkeiten aus der Arbeitstabelle entfernen
    =================================================================== */
 function saisonAbschliessen_(p) {
-  auth_(p, 4);
+  auth_(p, 'admin');
   const bis = txt_(p.bis);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(bis) || bis >= heute_()) throw new Error('Datum vor heute wählen.');
   return sperre_(function () {
@@ -4500,9 +4138,6 @@ function saisonAbschliessen_(p) {
       },
       Positionen: function (z) {
         return tag_(z.zeit) <= bis;
-      },
-      Zugangscodes: function (z) {
-        return tag_(z.datum) <= bis;
       },
       Einladungen: function (z) {
         return tag_(z.gueltig_bis) <= bis;
