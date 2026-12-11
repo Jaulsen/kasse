@@ -13,7 +13,7 @@ const jetzt = Date.now();
 // migration on first request
 let r = call({ aktion: 'ping' });
 ok(
-  r.version === '3.1-vorschau' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
+  r.version === '3.0-vorschau' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
   'Migration: Märkte→Stände, neue Märkte, Spalten umbenannt'
 );
 ok(

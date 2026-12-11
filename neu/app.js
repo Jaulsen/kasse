@@ -17,7 +17,7 @@ const UEBUNG =
     }
   })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = VORSCHAU ? '3.1 Vorschau' : '3.1';
+const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
 const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
@@ -1383,7 +1383,7 @@ function uebungBeenden(neu) {
 function uebungBand() {
   if (!UEBUNG) return '';
   return VORSCHAU
-    ? `<div class="banner uebung"><span>Vorschau 3.1 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
     : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
@@ -1395,7 +1395,7 @@ function bindUebungBand(root) {
 /* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
 function renderVorschauStart() {
   app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">Vorschau 3.1 · nichts wird gespeichert</p>
+    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
     ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
   app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
 }

@@ -116,6 +116,19 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.evaluate(() => go('lz_markt')); await W(1200);
   for (let k = 0; k < 3; k++) await pg.click('[data-lzei="baum"]', { force: true });
   ok(await pg.evaluate(() => document.querySelector('[data-lzei="baum"]').parentElement.classList.contains('lzei-an')), 'Baum: dreimal tippen, Lilie');
+  ok(await pg.evaluate(() => document.querySelectorAll('.lzwelle').length === 4 && /lilie\.webp/.test(document.querySelector('.lzlilie').src)), 'Baum: vier Lichterebenen, Lilie als Bild');
+  // Lebensmittelstand: eigenes Stand-Bild, Hütten 1/2 austauschbar, Hütte 3 nur Handwerk
+  const huetten = () => pg.evaluate(() => JSON.stringify(lzImBild(2, lzAuswahl(2)).map(x => [x.k, x.essen])));
+  await pg.evaluate(() => { STAENDE().forEach(s => (s.kategorien = ['Holzwerk'])); const [a, b] = STAENDE(); b.kategorien = ['Lebensmittel']; lzStandSetzen(a.stand_id); go('lz_markt'); }); await W(1200);
+  ok((await huetten()).startsWith('[[0,false],[1,true]') && await pg.locator('.lzszene img[src*="markt_huette"]').count() === 0, 'Ein Lebensmittelstand: Hütte 2, keine Überlagerung ' + (await huetten()));
+  await pg.evaluate(() => { STAENDE().forEach(s => (s.kategorien = ['Lebensmittel'])); render(); }); await W(500);
+  ok((await huetten()).startsWith('[[0,true],[1,true]') && await pg.locator('img[src*="markt_huette1_essen"]').count() === 1, 'Zwei Lebensmittelstände: Hütte 1 als Lebensmittel');
+  await pg.evaluate(() => { STAENDE().forEach(s => (s.kategorien = ['Holzwerk'])); render(); }); await W(500);
+  ok((await huetten()).startsWith('[[0,false],[1,false]') && await pg.locator('img[src*="markt_huette2_handwerk"]').count() === 1, 'Ohne Lebensmittel: Hütte 2 als Handwerk ' + (await huetten()));
+  await pg.evaluate(() => { STAENDE()[0].kategorien = ['Lebensmittel']; lzStandSetzen(STAENDE()[0].stand_id); go('lz_stand'); }); await W(1500);
+  ok(await pg.evaluate(() => /stand_essen\.webp/.test(document.querySelector('.lzszene img').src) && [...document.querySelectorAll('.lzkontur')].some(i => /stand_essen_produkte/.test(i.src))), 'Lebensmittelstand: eigenes Bild und Kontur');
+  await pg.evaluate(() => { STAENDE()[0].kategorien = 'ALLE'; render(); }); await W(500);
+  ok(await pg.evaluate(() => /\/stand\.webp/.test(document.querySelector('.lzszene img').src) || KATS().some(k => /lebensmittel/i.test(k.kategorie))), '„Alle“ nur mit Kategorie Lebensmittel');
   await pg.evaluate(() => go('lz_verein')); await W(1200);
   await pg.click('[data-lzei="turm"]', { force: true }); await W(200);
   ok(await pg.evaluate(() => document.querySelector('.lzklang').parentElement.classList.contains('lzei-an') && !document.querySelector('.lzuhr')), 'Turm: Glocken ohne Uhr');

@@ -47,13 +47,13 @@ const LZ_ORTE = {
     [0.4725, 0.295]
   ],
   verein: [
-    [0.58, 0.47],
+    [0.5975, 0.4908],
     [0.32, 0.18, 'u']
   ]
 };
 /* Lichter im Foto (Größe in % der Bildbreite, Punkte x,y in %) */
 const LZ_FUNKEN = {
-  kasse: [3.6, '77.1,20.7 63.4,20.4 61.5,39.4 25.4,5.8 78.5,39.8 70.9,66.6 59.2,49.1 83.8,48.2 87.5,40.5 36.7,16.4 71.5,43.9 73.9,52.3'],
+  kasse: [3.6, '16.3,18.0 25.0,6.1 4.9,48.6 30.3,18.8 63.8,11.1 4.2,70.0 41.8,18.9 43.5,55.9 38.1,2.2 61.3,22.0 11.1,28.1 32.0,33.5'],
   stand: [
     2.6,
     '22.2,32.2 72.7,47.2 29.7,32.2 5.8,94.0 66.2,47.4 52.9,33.2 4.4,36.5 80.2,50.7 93.9,25.1 68.9,32.9 80.9,21.6 36.2,35.9 37.2,18.3 53.9,14.4 94.5,15.2 10.9,24.5 67.6,18.0 22.9,21.8 45.7,30.2 27.0,50.9 56.3,52.8 5.5,64.6'
@@ -64,7 +64,7 @@ const LZ_FUNKEN = {
   ],
   verein: [
     2,
-    '41.3,44.9 16.7,56.2 51.9,50.9 56.0,58.5 81.9,66.5 50.5,61.8 58.0,39.5 78.5,35.2 98.3,69.8 24.6,17.5 99.3,49.4 31.4,59.1 78.8,48.2 28.7,46.3 45.7,57.3 4.8,41.5 66.2,41.5 50.2,18.3 58.4,24.3 33.8,30.3 88.4,45.3 33.8,16.9'
+    '16.8,56.3 33.8,30.6 63.2,23.3 51.7,26.2 4.9,41.6 58.1,29.4 48.2,21.4 81.8,66.6 56.0,58.6 13.0,51.6 31.6,59.1 18.6,47.2 26.8,27.1 98.3,69.8 42.9,28.3 24.2,43.1 93.1,54.5 51.5,37.7 37.5,13.0 60.5,42.6 46.0,57.3 6.1,46.8'
   ]
 };
 /* Antippbare Gegenstände im Bild: Kachel-Schlüssel, Tippfläche (x, y, Breite, Höhe in % des Bildes), Gold-Kontur (Bild), Lage der Beschriftung in der Tippfläche (%, sonst unten mittig) */
@@ -97,7 +97,13 @@ const LZ_MA = {
   hud_rand: [0.6, 11.69, 98.8, 42.73],
   hud_kreuz: [44.7, 25.04, 10.6, 3.95],
   markt_ohnestern: [90.43, 35.19, 9.57, 6.6],
-  lilie: [92.15, 35.9, 9, 4.24],
+  lilie: [90.43, 35.19, 9.57, 6.6],
+  markt_huette1_essen: [6.24, 37.4, 27.26, 11.41],
+  markt_huette2_handwerk: [21.28, 28.71, 19.23, 6.44],
+  baum_lichter_1: [62.99, 35.98, 37.01, 42.02],
+  baum_lichter_2: [62.99, 35.98, 37.01, 42.02],
+  baum_lichter_3: [62.99, 35.98, 37.01, 42.02],
+  baum_lichter_4: [62.99, 35.98, 37.01, 42.02],
   hud_skala: [96.32, 31.79, 2.56, 15.4]
 };
 /* HUD in Mein Bereich: Rahmen (x, y, Breite in % des Vollbilds) */
@@ -108,7 +114,16 @@ const LZ_FX = [
   ['drift', 'Drift'],
   ['hud', 'HUD']
 ];
-const lzFotoUrl = f => 'szenen/' + f + '.webp';
+/* Lebensmittelstand: im Sortiment die Kategorie „Lebensmittel“ (auch über „Alle“) */
+const LZ_ESSEN = 'lebensmittel';
+function lzEssen(sid) {
+  const s = stand(sid);
+  if (!s) return false;
+  const l = s.kategorien === 'ALLE' ? KATS().map(k => k.kategorie) : s.kategorien;
+  return l.some(k => String(k).toLowerCase() === LZ_ESSEN);
+}
+const LZ_ESSEN_BILD = { stand: 'stand_essen', stand_produkte: 'stand_essen_produkte' };
+const lzFotoUrl = f => 'szenen/' + (LZ_ESSEN_BILD[f] && lzEssen(S.stand_id) ? LZ_ESSEN_BILD[f] : f) + '.webp';
 const lzAus = k => (S.lzAus || []).includes(k);
 const lzFxKlassen = () =>
   S.ruhig
@@ -250,32 +265,55 @@ function lzDrei(liste, sel, n = 3) {
   if (sel && !l.some(x => x.id === sel)) l[n - 1] = liste.find(x => x.id === sel) || l[n - 1];
   return l.filter(Boolean);
 }
-/* Was im Bild als Leuchtpunkt steht: Stände mit dem gewählten, Märkte fest nach Marktzeit (unten der nächste, oben der folgende) */
+/* Was im Bild als Leuchtpunkt steht (k = Platz im Bild): Märkte fest nach Marktzeit (unten der nächste, oben der folgende).
+   Stände mit dem gewählten: Hütte 2 und 1 nehmen Lebensmittelstände, die übrigen füllen 1, 2, 3 auf (Hütte 3 nur Handwerk) */
 function lzImBild(i, a) {
-  const n = LZ_ORTE[LZ_FOTO[i]].length;
-  return i === 2 ? lzDrei(a.l, a.sel, n) : a.l.slice(0, n);
+  if (i !== 2) return a.l.slice(0, LZ_ORTE[LZ_FOTO[i]].length).map((x, k) => Object.assign({ k }, x));
+  const vorn = l => l.slice().sort((x, y) => (y.id === a.sel) - (x.id === a.sel));
+  const essen = vorn(a.l.filter(x => x.essen)),
+    rest = vorn(a.l.filter(x => !x.essen)),
+    platz = [null, essen[0], null];
+  if (essen[1]) platz[0] = essen[1];
+  [0, 1, 2].forEach(k => {
+    if (!platz[k] && rest.length) platz[k] = rest.shift();
+  });
+  return platz.map((x, k) => x && Object.assign({ k }, x)).filter(Boolean);
+}
+/* Hütten im Markt-Bild: Hütte 1 als Lebensmittelstand, Hütte 2 als Handwerk, je nach Stand */
+function lzHuettenHtml() {
+  const l = lzImBild(2, lzAuswahl(2)),
+    an = k => l.find(x => x.k === k);
+  return (an(0) && an(0).essen ? lzMaBild('markt_huette1_essen') : '') + (an(1) && !an(1).essen ? lzMaBild('markt_huette2_handwerk') : '');
 }
 function lzAuswahl(i) {
   if (i === 2)
     return {
       art: 'st',
-      l: lzStaende(lzMarkt()).map(s => ({ id: s.stand_id, n: s.name, matt: !lzStandFrei(s.stand_id) })),
+      l: lzStaende(lzMarkt()).map(s => ({ id: s.stand_id, n: s.name, matt: !lzStandFrei(s.stand_id), essen: lzEssen(s.stand_id) })),
       sel: S.stand_id
     };
   if (i === 3) return { art: 'mk', l: lzMaerkte().map(m => ({ id: m.markt_id, n: m.name })), sel: lzMarkt() };
   return null;
 }
 /* Position des gewählten Stands bzw. Markts im Foto (markt bzw. verein) */
-function lzOrt(f) {
-  const a = lzAuswahl(f === 'markt' ? 2 : 3),
-    o = LZ_ORTE[f];
-  const k = lzImBild(f === 'markt' ? 2 : 3, a).findIndex(x => x.id === a.sel);
-  return k >= 0 ? o[k] : [0.5, 0.5];
-}
 /* Kamerafahrt: Punkt im Foto darüber (a) entspricht Punkt b im Foto der Ebene, s = Vergrößerung */
+const LZ_ANKER = {
+  markt: [
+    { b: [0.5, 0.5], s: 3.2 },
+    { b: [0.5, 0.5], s: 4 },
+    { b: [0.5, 0.5], s: 4.6 }
+  ],
+  verein: [
+    { b: [0.5, 0.45], s: 2.14 },
+    { b: [0.5, 0.58], s: 3 }
+  ]
+};
 function lzAnker(c) {
-  if (c === 'stand') return { a: lzOrt('markt'), b: [0.5, 0.56], s: 4.5 };
-  return { a: lzOrt('verein'), b: [0.5, 0.58], s: 3 };
+  const f = c === 'stand' ? 'markt' : 'verein',
+    a = lzAuswahl(f === 'markt' ? 2 : 3),
+    x = lzImBild(f === 'markt' ? 2 : 3, a).find(y => y.id === a.sel),
+    k = x ? x.k : 0;
+  return Object.assign({ a: x ? LZ_ORTE[f][k] : [0.5, 0.5] }, LZ_ANKER[f][k]);
 }
 function lzTitel(i) {
   const st = stand(),
@@ -316,8 +354,8 @@ function lzOrteHtml(i) {
   const a = lzAuswahl(i),
     o = LZ_ORTE[LZ_FOTO[i]];
   return lzImBild(i, a)
-    .map((x, k) => {
-      const [ox, oy, u] = o[k];
+    .map(x => {
+      const [ox, oy, u] = o[x.k];
       return `<button class="lzort${u ? ' u' : ''}${x.matt ? ' matt' : ''}" style="left:${ox * 100}%;top:${oy * 100}%" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><i></i><b>${esc(x.n)}</b></button>`;
     })
     .join('');
@@ -417,19 +455,11 @@ function lzObjHtml(i) {
     .join('');
 }
 /* ---------- Versteckt ---------- */
-/* Lichter am Weihnachtsbaum (Markt), x y in % des Bilds */
-const LZ_BAUM =
-  '87.5 50.7 81.5 60.1 88.4 56.8 94.6 43.2 93.9 42.6 90.4 43.5 96.8 53.6 91.1 45.0 98.5 59.4 88.5 57.9 76.0 69.3 83.4 66.0 89.6 45.6 97.0 50.3 94.6 46.7 87.5 59.7 82.9 57.1 91.7 43.2 88.1 60.9 93.7 50.5 88.2 54.4 93.0 64.1 94.1 48.5 97.3 56.5 84.8 62.3 77.7 69.4 95.7 53.4 93.7 45.8 96.0 42.6 90.4 63.3';
 function lzEiHtml(i) {
   if (!lzBewegt()) return '';
   const ei = (k, x, y, w, h) => `<button class="lzei" data-lzei="${k}" tabindex="-1" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></button>`;
   if (i === 2)
-    return `<span class="lzbaum">${LZ_BAUM.match(/\S+ \S+/g)
-      .map((p, k) => {
-        const [x, y] = p.split(' ');
-        return `<i style="left:${x}%;top:${y}%;--d:${((y - 41) / 30).toFixed(2)}s"></i>`;
-      })
-      .join('')}</span>${lzMaBild('markt_ohnestern', 'lzzier lzeistern')}${lzMaBild('lilie', 'lzzier lzlilie')}${ei('baum', 70, 46, 30, 18)}`;
+    return `${[1, 2, 3, 4].map(k => lzMaBild('baum_lichter_' + k, 'lzzier lzwelle w' + k)).join('')}${lzMaBild('markt_ohnestern', 'lzzier lzeistern')}${lzMaBild('lilie', 'lzzier lzlilie')}${ei('baum', 70, 46, 30, 18)}`;
   return `<span class="lzklang"></span>${ei('turm', 72.5, 27, 10, 13)}`;
 }
 let lzEiTipps = [];
@@ -573,7 +603,7 @@ function lzFahrt(box, kette, ort) {
   return lzFahrtEnde(box, kette, ort, anims, t0);
 }
 /* Stand ↔ Kasse: die Registrierkasse fliegt als Ausschnitt aus dem Stand-Bild an ihren Platz im Kopfbild, die Bilder blenden über */
-const LZ_REGISTER = { stand: [0.095, 0.455, 0.365, 0.152], kasse: [0.2235, 0.313, 0.245, 0.3437] };
+const LZ_REGISTER = { stand: [0.095, 0.455, 0.365, 0.152], kasse: [0.2204, 0.3134, 0.2454, 0.3443] };
 function lzKassenFlug(box, P, C, rein, opt, ease) {
   const rp = P.getBoundingClientRect(),
     rc = C.getBoundingClientRect(),
@@ -691,7 +721,8 @@ function lzKopf() {
   if (i === 4 && !unter) lzUmsatzLaden();
   const innen = {};
   if (!unter && i === 1) innen.stand = lzObjHtml(1);
-  if (!unter && i === 2) innen.markt = lzOrteHtml(2) + lzObjHtml(2) + lzEiHtml(2);
+  if (kette.some(e => LZ_FOTO[e] === 'markt')) innen.markt = lzHuettenHtml();
+  if (!unter && i === 2) innen.markt += lzOrteHtml(2) + lzObjHtml(2) + lzEiHtml(2);
   if (!unter && i === 3) innen.verein = lzOrteHtml(3) + lzEiHtml(3);
   if (hud) innen.verein = (innen.verein || '') + lzHudHtml(verdeckt);
   const ichFeld = hud ? lzIchHtml(verdeckt) : '';
@@ -902,12 +933,16 @@ function lzScrolltQuer(t, bis) {
 /* Fotos einmal laden und dekodiert halten, damit das Neuzeichnen nicht flackert */
 function lzVorladen() {
   if (lzVorladen.l) return;
-  lzVorladen.l = ['kasse', 'stand', 'markt', 'verein', ...Object.keys(LZ_MA).filter(k => /^(stand|markt)_/.test(k))].map(f => {
-    const im = new Image();
-    im.src = lzFotoUrl(f);
-    if (im.decode) im.decode().catch(() => {});
-    return im;
-  });
+  const essen = STAENDE().some(x => lzEssen(x.stand_id)) ? ['szenen/stand_essen.webp', 'szenen/stand_essen_produkte.webp'] : [];
+  lzVorladen.l = ['kasse', 'stand', 'markt', 'verein', ...Object.keys(LZ_MA).filter(k => /^(stand|markt)_/.test(k))]
+    .map(lzFotoUrl)
+    .concat(essen)
+    .map(url => {
+      const im = new Image();
+      im.src = url;
+      if (im.decode) im.decode().catch(() => {});
+      return im;
+    });
 }
 function lzBind(root) {
   lzVorladen();

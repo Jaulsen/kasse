@@ -8,7 +8,7 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true);
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '3.1-vorschau', 'Version 3.1');
+ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
 const neu = (name, rolle) => {
   const t = A(F, { aktion: 'einladung_erstellen', name }).token;
   const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true);
