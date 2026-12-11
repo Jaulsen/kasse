@@ -64,17 +64,14 @@ function bindVerantw(root, art, ref, erfassen) {
 }
 
 /* ---------- Stand einrichten ---------- */
-function standDaten(st, eltern, personen) {
+function standDaten(st, eltern) {
   ui.se = {
     stand_id: st ? st.stand_id : '',
     markt_id: st ? st.markt_id : ui.neuMarkt,
     name: st ? st.name : '',
     kategorien: st ? (st.kategorien === 'ALLE' ? 'ALLE' : st.kategorien.slice()) : 'ALLE',
-    leitung: st && st.leitung ? st.leitung.map(l => l.benutzer_id) : [],
-    personen: personen || null,
     eltern
   };
-  ui.se.leitungAlt = ui.se.leitung.slice();
 }
 function seErfassen(root) {
   const se = ui.se;
@@ -106,7 +103,7 @@ function preisKategorien(se) {
 P.standedit = {
   form: true,
   open: data => {
-    if (!data) standDaten(stand(), null, null);
+    if (!data) standDaten(stand(), null);
   },
   eltern: () => ui.se && ui.se.eltern,
   titel: () => (ui.se.stand_id ? (ui.se.eltern ? ui.se.name || 'Stand' : 'Stand einrichten') : 'Neuer Stand'),
@@ -114,6 +111,12 @@ P.standedit = {
     const se = ui.se,
       alle = se.kategorien === 'ALLE';
     return `<div class="field"><label for="se-n">Name</label><input id="se-n" value="${esc(se.name)}"></div>
+      ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
+      ${
+        se.stand_id
+          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Aufgabenliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>`
+          : ''
+      }
       <h3 class="sub">Sortiment</h3>
       <div class="chips wrap">
         <button class="chip" data-kat="ALLE" aria-pressed="${alle}">Alle</button>
@@ -125,28 +128,14 @@ P.standedit = {
           .join('')}</div>
       ${se.stand_id && stand(se.stand_id) ? sortimentSchalter(se) : ''}
       ${
-        se.personen && (!se.stand_id || darfStand(se.stand_id))
-          ? `<h3 class="sub">Leitung</h3><div class="chips wrap">${
-              se.personen
-                .filter(p => p.leitung)
-                .map(
-                  p =>
-                    `<button class="chip" data-sl="${esc(p.benutzer_id)}" aria-pressed="${se.leitung.includes(p.benutzer_id)}">${esc(p.name)}</button>`
-                )
-                .join('') || '<span class="muted">Niemand mit Leitungsrechten</span>'
-            }</div>`
-          : ''
-      }
-      ${se.stand_id ? verantwHtml('stand', se.stand_id) : ''}
-      ${
-        se.stand_id
-          ? `<div class="menu"><button class="item" data-nav data-x="check"><span class="ic">${I.list}</span><span>Aufgabenliste</span><small style="margin-left:auto">${(D.checklisten || []).filter(c => c.art === 'stand' && c.ref_id === se.stand_id && !c.erledigt).length || ''}</small></button>${preisKategorien(se).length ? `<button class="item" data-nav data-x="preise"><span class="ic">${I.euro}</span><span>Preise für diesen Markt</span></button>` : ''}</div>
-        ${darfMarkt(se.markt_id) ? (ui.confirm === 'arch' ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>` : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>') : ''}`
+        se.stand_id && darfMarkt(se.markt_id)
+          ? ui.confirm === 'arch'
+            ? `<div class="confirm">Stand archivieren? <button class="btn danger sm" data-x="archja">Ja</button><button class="btn ghost sm" data-nein>Nein</button></div>`
+            : '<button class="btn ghost wide danger-t" data-nav data-x="arch">Stand archivieren</button>'
           : ''
       }`;
   },
-  leiste: () =>
-    `<button class="btn wide" data-x="spe">${!ui.se.stand_id || darfStand(ui.se.stand_id) ? 'Speichern' : 'Änderung vorschlagen'}</button>`,
+  leiste: () => '<button class="btn wide" data-x="spe">Speichern</button>',
   bind: root => {
     const se = ui.se;
     if (se.stand_id) bindVerantw(root, 'stand', se.stand_id, () => seErfassen(root));
@@ -181,14 +170,6 @@ P.standedit = {
         render();
       })
     );
-    root.querySelectorAll('[data-sl]').forEach(b =>
-      b.addEventListener('click', () => {
-        seErfassen(root);
-        const id = b.dataset.sl;
-        se.leitung = se.leitung.includes(id) ? se.leitung.filter(y => y !== id) : se.leitung.concat(id);
-        render();
-      })
-    );
     x('preise', () => {
       seErfassen(root);
       go('preise');
@@ -219,12 +200,10 @@ P.standedit = {
         kategorien: se.kategorien,
         archiviert: !!archiviert
       };
-      let r;
       if (se.stand_id) {
         // bestehender Stand: im Hintergrund speichern, sofort lokal übernehmen
-        const vorschlag = !darfStand(se.stand_id);
         aktion('stand_speichern', { stand: daten });
-        if (!vorschlag && D) {
+        if (D) {
           if (archiviert) D.staende = (D.staende || []).filter(x => x.stand_id !== se.stand_id);
           else {
             const x = (D.staende || []).find(x => x.stand_id === se.stand_id);
@@ -232,26 +211,7 @@ P.standedit = {
           }
           lsSet(KEY_DATA, D);
         }
-        r = { ok: true, stand_id: se.stand_id, vorschlag };
-      } else {
-        r = await call({ aktion: 'stand_speichern', stand: daten }, true);
-        if (!r.ok) return;
-      }
-      if (r.vorschlag) {
-        ui.confirm = null;
-        toast('Vorschlag an die Verantwortlichen gesendet');
-        if (se.eltern) go(se.eltern, { zurueck: true });
-        else home();
-        return;
-      }
-      if (se.personen) {
-        se.leitung
-          .filter(i => !se.leitungAlt.includes(i))
-          .forEach(id => aktion('zustaendigkeit', { art: 'stand', ref_id: r.stand_id, ziel_id: id, an: true }));
-        se.leitungAlt
-          .filter(i => !se.leitung.includes(i))
-          .forEach(id => aktion('zustaendigkeit', { art: 'stand', ref_id: r.stand_id, ziel_id: id, an: false }));
-      }
+      } else if (!(await call({ aktion: 'stand_speichern', stand: daten }, true)).ok) return;
       ui.confirm = null;
       if (archiviert && S.stand_id === se.stand_id) {
         S.stand_id = null;
@@ -341,16 +301,7 @@ P.maerkte = {
             m => `<div class="card">
       <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b></div>
       <span class="muted">${esc(
-        [
-          zeitraum(m),
-          m.leitung.some(l => l.verantwortlich) &&
-            'Verantwortlich: ' +
-              m.leitung
-                .filter(l => l.verantwortlich)
-                .map(l => l.name)
-                .join(', '),
-          m.archiviert && 'archiviert'
-        ]
+        [zeitraum(m), m.verantw.length && 'Verantwortlich: ' + m.verantw.map(l => l.name).join(', '), m.archiviert && 'archiviert']
           .filter(Boolean)
           .join(' · ')
       )}</span>
@@ -372,9 +323,7 @@ P.maerkte = {
           datum_von: today(),
           datum_bis: plusTag(today(), 1),
           zeiten: [],
-          archiviert: false,
-          leitung: [],
-          leitungAlt: []
+          archiviert: false
         };
         go('marktedit');
       });
@@ -390,8 +339,7 @@ P.maerkte = {
     root.querySelectorAll('[data-med]').forEach(b =>
       b.addEventListener('click', () => {
         const m = x.maerkte.find(y => y.markt_id === b.dataset.med);
-        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)), leitung: m.leitung.map(l => l.benutzer_id) });
-        ui.me.leitungAlt = ui.me.leitung.slice();
+        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)) });
         go('marktedit');
       })
     );
@@ -418,14 +366,14 @@ P.staendeedit = {
         st.length
           ? `<div class="card">${st
               .map(
-                s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.leitung.map(l => l.name + (l.verantwortlich ? ' ★' : '')).join(', ') || 'ohne Standleitung')}${s.archiviert ? ' · archiviert' : ''}</small></div>
+                s => `<div class="srow-btn"><div><b><span class="adot ${standAmpel(s)}"></span>${esc(s.name)}</b><small>${esc(s.verantw.map(l => l.name).join(', ') || 'ohne Verantwortliche')}${s.archiviert ? ' · archiviert' : ''}</small></div>
         ${!s.archiviert ? `<div class="ampel">${standAmpelPills(s)}</div>` : ''}
         ${s.recht ? `<div class="acts"><button class="mini-btn" data-sted="${esc(s.stand_id)}">${I.edit} Einrichten</button></div>` : ''}</div>`
               )
               .join('')}</div>`
           : listeLeer('Kein Stand')
       }
-      <p class="muted" style="margin:0">★ verantwortlich</p>${archivKnopf()}`;
+      ${archivKnopf()}`;
     }),
   leiste: () => {
     const m = ((L.struktur && L.struktur.maerkte) || []).find(y => y.markt_id === ui.mz);
@@ -444,8 +392,7 @@ P.staendeedit = {
       b.addEventListener('click', () => {
         standDaten(
           x.staende.find(y => y.stand_id === b.dataset.sted),
-          'staende',
-          x.personen
+          'staendeedit'
         );
         go('standedit', true);
       })
@@ -454,7 +401,7 @@ P.staendeedit = {
     if (n)
       n.addEventListener('click', () => {
         ui.neuMarkt = ui.mz;
-        standDaten(null, 'staendeedit', x.personen);
+        standDaten(null, 'staendeedit');
         go('standedit', true);
       });
   }
@@ -463,7 +410,7 @@ P.staendeedit = {
 const ampelPill = (f, t) => `<span class="apill ${f}">${esc(t)}</span>`;
 function standAmpel(s) {
   if (s.archiviert) return '';
-  const ohneV = !s.leitung.some(l => l.verantwortlich),
+  const ohneV = !s.verantw.length,
     p = s.plan;
   if (ohneV || (p && p.datum === today() && p.luecke > 0 && !p.schichten)) return 'ro';
   if ((p && p.luecke > 0) || (s.check && s.check[0] < s.check[1])) return 'ge';
@@ -472,7 +419,7 @@ function standAmpel(s) {
 function standAmpelPills(s) {
   const out = [],
     p = s.plan;
-  if (!s.leitung.some(l => l.verantwortlich)) out.push(ampelPill('ro', 'keine Verantwortlichen'));
+  if (!s.verantw.length) out.push(ampelPill('ro', 'keine Verantwortlichen'));
   if (p)
     out.push(
       p.luecke > 0
@@ -502,8 +449,7 @@ P.marktedit = {
   eltern: 'maerkte',
   titel: () => (ui.me.markt_id ? ui.me.name || 'Markt' : 'Neuer Markt'),
   body: () => {
-    const m = ui.me,
-      pers = (L.struktur && L.struktur.personen) || [];
+    const m = ui.me;
     return `<div class="field"><label for="me-n">Name</label><input id="me-n" value="${esc(m.name)}"></div>
       <div class="formrow"><div class="field"><label for="me-v">Von</label><input type="date" id="me-v" value="${esc(m.datum_von)}"></div><div class="field"><label for="me-b">Bis</label><input type="date" id="me-b" value="${esc(m.datum_bis)}"></div></div>
       ${meTage(m)
@@ -513,19 +459,6 @@ P.marktedit = {
         )
         .join('')}
       ${kann('admin') && GRUPPEN_L().length ? `<div class="field"><label for="me-g">${GRUPPE}</label><select id="me-g">${optionen([['', 'alle ' + GRUPPEN]].concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), m.gruppe_id === undefined ? S.user.gruppe_id : m.gruppe_id)}</select></div>` : ''}
-      ${
-        R().markt === 'alle' && !m.markt_id
-          ? `<h3 class="sub">Leitung</h3><div class="chips wrap">${
-              pers
-                .filter(p => p.leitung)
-                .map(
-                  p =>
-                    `<button class="chip" data-ml="${esc(p.benutzer_id)}" aria-pressed="${m.leitung.includes(p.benutzer_id)}">${esc(p.name)}</button>`
-                )
-                .join('') || '<span class="muted">Niemand mit Leitungsrechten</span>'
-            }</div>`
-          : ''
-      }
       ${m.markt_id ? verantwHtml('markt', m.markt_id) : ''}
       ${m.markt_id ? `<div class="menu"><button class="item" data-nav data-mck><span class="ic">${I.list}</span><span>Aufgabenliste</span></button></div>` : ''}
       ${m.markt_id ? `<label class="check"><input type="checkbox" id="me-a" ${m.archiviert ? 'checked' : ''}> Archiviert</label>` : ''}`;
@@ -563,14 +496,6 @@ P.marktedit = {
       erfassen();
       render();
     });
-    root.querySelectorAll('[data-ml]').forEach(b =>
-      b.addEventListener('click', () => {
-        erfassen();
-        const id = b.dataset.ml;
-        m.leitung = m.leitung.includes(id) ? m.leitung.filter(y => y !== id) : m.leitung.concat(id);
-        render();
-      })
-    );
     const b = root.querySelector('[data-spe]');
     b.addEventListener('click', () =>
       tue(b, async () => {
@@ -584,14 +509,6 @@ P.marktedit = {
           toast('Vorschlag an die Verantwortlichen gesendet');
           go('maerkte');
           return;
-        }
-        if (R().markt === 'alle') {
-          m.leitung
-            .filter(i => !m.leitungAlt.includes(i))
-            .forEach(id => aktion('zustaendigkeit', { art: 'markt', ref_id: r.markt_id, ziel_id: id, an: true }));
-          m.leitungAlt
-            .filter(i => !m.leitung.includes(i))
-            .forEach(id => aktion('zustaendigkeit', { art: 'markt', ref_id: r.markt_id, ziel_id: id, an: false }));
         }
         toast('Gespeichert');
         strukturLaden();
@@ -1079,7 +996,6 @@ P.kategorien = {
     ui.ke = null;
   },
   body: () =>
-    `<p class="muted" style="margin:0">Preis je Markt: Die Standleitung legt die Preise dieser Kategorie für ihren Markt fest.</p>` +
     KATS()
       .slice()
       .sort((a, b) => a.sortierung - b.sortierung)
@@ -1088,8 +1004,7 @@ P.kategorien = {
           ? katForm()
           : `<button class="prow" data-ked="${esc(k.kategorie)}"><span class="dot" style="background:${esc(k.farbe)}"></span><span class="pn"><b>${esc(k.kategorie)}</b><small>Sortierung ${k.sortierung}</small></span>${k.preis_je_markt ? '<span class="pill s">Preis je Markt</span>' : ''}</button>`
       )
-      .join('') +
-    (ui.ke && !ui.ke.alt ? katForm() : ''),
+      .join('') + (ui.ke && !ui.ke.alt ? katForm() : ''),
   leiste: () => (ui.ke ? '' : '<button class="btn wide" data-neu>Neue Kategorie</button>'),
   bind: root => {
     const n = root.querySelector('[data-neu]');

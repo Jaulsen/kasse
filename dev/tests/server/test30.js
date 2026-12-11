@@ -134,7 +134,13 @@ ok(
 ok(!A(M, { aktion: 'benutzer_umbenennen', ziel_id: H.benutzer_id, name: 'Hugo B' }).ok, 'Umbenennen nur Admin');
 ok(!A(M, { aktion: 'benutzer_loeschen', ziel_id: H.benutzer_id }).ok, 'Löschen nur Admin');
 // Glocke: Bon-Hinweise nur mit Recht „Bons verwalten“
-A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: S1, ziel_id: L.benutzer_id, an: true });
+A(M, { aktion: 'verantwortung', art: 'stand', ref_id: S1, ziel_id: L.benutzer_id, modus: 'teilen' });
+A(L, {
+  aktion: 'hinweis_aktion',
+  typ: 'verantwortung',
+  id: A(L, { aktion: 'hinweise' }, false).hinweise.find(x => x.typ === 'verantwortung').id,
+  aktion2: 'ja'
+});
 ok(!A(L, { aktion: 'hinweise' }, false).hinweise.some(h => h.typ === 'bon'), 'Ohne „Bons verwalten“ keine Bon-Hinweise');
 ok(!A(L, { aktion: 'hinweis_aktion', typ: 'bon', id: 'K1', aktion2: 'ja' }).ok, 'und keine Bestätigung');
 ok(

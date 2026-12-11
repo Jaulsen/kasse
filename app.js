@@ -831,6 +831,8 @@ function softRender(changed) {
 }
 
 const dock = () => window.innerWidth >= 900;
+/* Seiten, die wie Überlagerungen wirken: danach bleibt die Kasse, wie sie war */
+const UEBERLAGERT = ['hinweise', 'abgleich', 'rundschreiben', 'feedback'];
 function render() {
   save();
   const lz = modern();
@@ -867,6 +869,16 @@ function render() {
     sb: keep('.sheet .body'),
     ov: render.ov
   };
+  // Kasse nach einem anderen Menü (nicht nach Nachrichten/Abgleich): ganz oben, ohne Kategorie/Suche; der Warenkorb bleibt
+  if (ui.page ? !UEBERLAGERT.includes(ui.page) : ui.service) ui.kasseNeu = true;
+  else if (!ui.page && ui.kasseNeu) {
+    ui.kasseNeu = false;
+    ui.kat = 'Alle';
+    ui.q = '';
+    ui.lzKlein = false;
+    render.gw = null;
+    pos.gw = pos.chips = null;
+  }
   // Kassenliste: Position merken, auch über Unterseiten hinweg (z. B. Produkt bearbeiten)
   if (pos.gw) render.gw = { pos: pos.gw, stand: S.stand_id, service: !!ui.service, kat: ui.kat };
   else if (render.gw && render.gw.stand === S.stand_id && render.gw.service === !!ui.service && render.gw.kat === ui.kat) pos.gw = render.gw.pos;
@@ -907,10 +919,12 @@ function render() {
   if (lz) lzBind(app);
   else {
     app.querySelector('[data-home]').addEventListener('click', () => verlassen(home));
-    app.querySelector('[data-ort]').addEventListener('click', () => {
-      const z = ortZiel()[0];
-      verlassen(() => (z ? go(z) : home()));
-    });
+    app.querySelector('[data-ort]').addEventListener('click', () =>
+      verlassen(() => {
+        if (ui.page !== 'staende') ui.ortVon = ui.page;
+        go(ortZiel()[0]);
+      })
+    );
     const bu = app.querySelector('[data-burger]');
     if (bu)
       bu.addEventListener('click', () => {
@@ -1117,6 +1131,7 @@ function go(name, data) {
   }
   if (!P[name]) return;
   if (P[name].stand && !S.stand_id) name = 'staende';
+  if (name !== 'staende') ui.ortVon = null;
   ui.overlay = null;
   const vorher = ui.page;
   ui.page = name;
@@ -1147,6 +1162,7 @@ function home() {
   ui.confirm = null;
   ui.dirty = false;
   ui.service = null;
+  ui.ortVon = null;
   if (ui.page) {
     ui.page = null;
     try {
@@ -1189,7 +1205,6 @@ function gruppen() {
           ['standedit', I.edit, 'Stand einrichten']
         ].filter(Boolean)
       : [];
-  const andere = STAENDE().filter(x => (leitet(x.stand_id) || darfStand(x.stand_id)) && x.stand_id !== sid);
   const markt = [
     planMaerkte().length && ['plan', I.users, 'Personalplan'],
     (r.markt || r.stand || (rr.markt_aendern || []).length || (rr.stand_aendern || []).length) && ['staendeedit', I.pin, 'Stände bearbeiten'],
@@ -1205,10 +1220,7 @@ function gruppen() {
     {
       titel: 'Organisation',
       teile: [
-        {
-          titel: 'Stand' + (stand.length ? ' · ' + standName() : ''),
-          items: stand.concat(andere.slice(0, 6).map(x => ['~stand:' + x.stand_id, I.pin, x.name]))
-        },
+        { titel: 'Stand', items: stand },
         { titel: 'Markt', items: markt },
         { titel: 'Verein', items: verein }
       ].filter(t => t.items.length)
@@ -1218,8 +1230,6 @@ function gruppen() {
   ].filter(g => (g.teile ? g.teile.length : g.items.length));
 }
 function eintragX(i) {
-  if (i[0].startsWith('~stand:'))
-    return `<button class="ditem" data-stand="${esc(i[0].slice(7))}"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
   if (i[0] === '~produkte')
     return `<button class="ditem${ui.service === 'alle' && !ui.page ? ' aktiv' : ''}" data-produkte="alle"><span class="ic">${i[1]}</span><span>${esc(i[2])}</span></button>`;
   return eintrag(...i);
@@ -1261,7 +1271,6 @@ function bindDrawer(gedockt) {
   nav
     .querySelectorAll('[data-dgo]')
     .forEach(b => b.addEventListener('click', () => verlassen(() => (b.dataset.dgo === 'kasse' ? home() : go(b.dataset.dgo)))));
-  nav.querySelectorAll('[data-stand]').forEach(b => b.addEventListener('click', () => verlassen(() => standWaehlen(b.dataset.stand))));
   nav.querySelectorAll('[data-produkte]').forEach(b => b.addEventListener('click', () => verlassen(() => produkteOeffnen(b.dataset.produkte))));
   if (DEMO) bindDemo(nav);
 }
@@ -1280,10 +1289,22 @@ function standWaehlen(id) {
   S.stand_id = id;
   ui.drawer = false;
   ui.service = null;
-  ui.page = null;
   ui.overlay = null;
-  render();
+  // über Stand oben gewechselt: zurück in den Menüpunkt, falls er am neuen Stand erlaubt ist
+  const ziel = ui.ortVon;
+  ui.ortVon = null;
+  const st = stand();
+  if (st) lzMarktSetzen(st.markt_id);
+  ui.page = null;
+  if (ziel && zurueckErlaubt(ziel)) go(ziel);
+  else render();
   loadImages();
+}
+const STANDSEITEN = ['standbons', 'checkliste', 'standedit', 'plan', 'staendeedit', 'auswertung', 'maerkte'];
+function zurueckErlaubt(name) {
+  if (!P[name]) return false;
+  if (!STANDSEITEN.includes(name)) return true;
+  return gruppen().some(g => (g.teile ? g.teile.flatMap(t => t.items) : g.items).some(i => i[0] === name));
 }
 function demoHtml() {
   // Übung: Rollen bis zur eigenen; Vorschau: alle
@@ -1423,7 +1444,7 @@ function tourSchritte() {
     ['[data-pay]', 'Kassieren: gegebene Scheine antippen, die App rechnet das Rückgeld. Passend? Einfach „Passend bezahlt“.'],
     ['.lastbon, .bar .sum', 'Falsch gebucht? Den letzten Bon kannst du hier korrigieren.'],
     ['#chip', 'Verbindung. Eine Zahl heißt: noch nicht übertragen. Ohne Netz geht alles weiter.'],
-    ['.bellbtn', 'Glocke: Nachrichten, Bestätigungen und Rückmeldung schreiben.'],
+    ['.bellbtn', 'Glocke: Nachrichten, Bestätigungen und Rückmeldungen.'],
     ['.profbtn', 'Dein Bereich: Schichten, Stand wählen, Anzeige, Abmelden.'],
     [
       '[data-burger], .drawer.docked',

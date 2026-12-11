@@ -33,8 +33,6 @@ const SID = A(M, {
   aktion: 'stand_speichern',
   stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
-A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
-A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S2.benutzer_id, an: true });
 // verantwortung an Sven
 r = A(M, { aktion: 'verantwortung', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, modus: 'teilen' });
 ok(r.vorschlag, 'Verantwortung teilen angefragt');
@@ -54,16 +52,15 @@ ok(v.length === 2 && v.includes(S2.benutzer_id) && !v.includes(S.benutzer_id), '
 r = A(S2, { aktion: 'verantwortung', art: 'stand', ref_id: SID, modus: 'zuruecktreten' });
 ok(r.ok, 'Zurücktreten mit zweitem');
 ok(!A(M, { aktion: 'verantwortung', art: 'stand', ref_id: SID, modus: 'zuruecktreten' }).ok, 'Letzte kann nicht ausscheiden');
-// Vorschlag Stand durch Sven (nur noch zuständig)
+// Sven ist nicht mehr verantwortlich: keine Änderung, auch kein Vorschlag
 r = A(S, {
   aktion: 'stand_speichern',
   stand: { stand_id: SID, name: 'Café', kategorien: ['Gebäck'] }
 });
-ok(r.vorschlag, 'Nicht-Verantwortliche: Standänderung als Vorschlag');
-h = A(M, { aktion: 'hinweise' }, false).hinweise.find(x => x.typ === 'aenderung' && /Stand/.test(x.titel));
-ok(h && /Sortiment/.test(h.text), 'Vorschlag mit Inhalt: ' + (h && h.text));
-A(M, { aktion: 'hinweis_aktion', typ: 'aenderung', id: h.id, aktion2: 'ja' });
-ok(store['Stände'].find(z => z[0] === SID)[store['Stände'][0].indexOf('kategorien')] === 'Gebäck', 'Vorschlag übernommen');
+ok(!r.ok && /Verantwortliche/.test(r.fehler), 'Nicht-Verantwortliche: Stand nicht änderbar');
+ok(!A(S, { aktion: 'stammdaten' }, false).rechte.staende.includes(SID), 'Ohne Verantwortung keine Rechte am Stand');
+A(M, { aktion: 'stand_speichern', stand: { stand_id: SID, name: 'Café', kategorien: ['Gebäck'] } });
+ok(store['Stände'].find(z => z[0] === SID)[store['Stände'][0].indexOf('kategorien')] === 'Gebäck', 'Verantwortliche ändert Sortiment');
 // checklisten + vorlagen
 ok(!A(S, { aktion: 'checkpunkt_speichern', punkt: { art: 'stand', ref_id: SID, text: 'Kasse prüfen' } }).ok, 'Checkliste: nur Verantwortliche');
 r = A(M, { aktion: 'checkpunkt_speichern', punkt: { punkt_id: 'c1', art: 'stand', ref_id: SID, text: 'Waffeleisen holen', platzhalter: 'Hans' } });

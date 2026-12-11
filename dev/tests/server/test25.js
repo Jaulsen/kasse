@@ -12,7 +12,7 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true);
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
+ok(call({ aktion: 'ping' }).version === '3.1-vorschau', 'Version 3.1');
 
 // Gruppen anlegen
 const G1 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Adler' }).gruppe_id,
@@ -117,7 +117,13 @@ r = call(
 );
 ok(r.erledigt.includes('q2') && r.fehler.some(f => f.id === 'q3'), 'Vor dem Wechsel erfasst: angenommen, danach: abgelehnt');
 const SAneu = { benutzer_id: SA.benutzer_id, geraet_id: 'gSinaNeu' };
-A(MA, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SIDA, ziel_id: SA.benutzer_id, an: true });
+A(MA, { aktion: 'verantwortung', art: 'stand', ref_id: SIDA, ziel_id: SA.benutzer_id, modus: 'teilen' });
+A(SAneu, {
+  aktion: 'hinweis_aktion',
+  typ: 'verantwortung',
+  id: A(SAneu, { aktion: 'hinweise' }, false).hinweise.find(x => x.typ === 'verantwortung').id,
+  aktion2: 'ja'
+});
 
 // Datenstand: kurze Antwort
 st = A(SAneu, { aktion: 'stammdaten' }, false);

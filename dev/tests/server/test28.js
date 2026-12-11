@@ -8,7 +8,7 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true);
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
+ok(call({ aktion: 'ping' }).version === '3.1-vorschau', 'Version 3.1');
 const neu = (name, rolle) => {
   const t = A(F, { aktion: 'einladung_erstellen', name }).token;
   const x = call({ aktion: 'registrieren', token: t, pin: '1111', geraet_id: 'g' + name }, true);
@@ -25,7 +25,13 @@ const SID = A(M, {
   aktion: 'stand_speichern',
   stand: { markt_id: MK, name: 'Café' }
 }).stand_id;
-A(M, { aktion: 'zustaendigkeit', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, an: true });
+A(M, { aktion: 'verantwortung', art: 'stand', ref_id: SID, ziel_id: S.benutzer_id, modus: 'teilen' });
+A(S, {
+  aktion: 'hinweis_aktion',
+  typ: 'verantwortung',
+  id: A(S, { aktion: 'hinweise' }, false).hinweise.find(x => x.typ === 'verantwortung').id,
+  aktion2: 'ja'
+});
 // --- Kassieren ohne Einteilung: Bon mit Hinweis, Standleitung bestätigt ---
 const bon = (id, who) => ({
   id,

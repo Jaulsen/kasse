@@ -134,8 +134,59 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   await pg.locator('[data-km="-1"]').click(); await W(); await pg.locator('.kalgrid button').nth(9).click(); await W(); await shot('16_aufgabe');
   ok(/vor Beginn/.test(await pg.locator('.kalfeld').innerText()) && (await pg.inputValue('#pk-t')) === 'Kasse holen', 'Datum gewählt, Abstand zum Beginn');
   await pg.click('[data-x="spe"]'); await W(); await idle();
-  await pg.click('[data-go="vorlagen"]'); await W(); await pg.click('[data-neu="individuell"]'); await W();
+  ok(await pg.locator('.pbar [data-neu]').count() === 1 && await pg.locator('.pbar [data-go="vorlagewahl"]').count() === 1 && await pg.locator('#ck-v').count() === 0, 'Vorlagen neben „Aufgabe hinzufügen“');
+  await pg.click('.pbar [data-go="vorlagewahl"]'); await W(); await shot('16b_vorlagen');
+  ok(await pg.evaluate(() => ui.overlay === 'vorlagewahl') && await pg.locator('.sheet [data-vverw]').count() === 1, 'Fenster mit „Vorlagen verwalten“');
+  await pg.click('[data-vverw]'); await W(); await pg.click('[data-neu="individuell"]'); await W();
   ok(/^\d+$/.test(await pg.locator('[data-vd]').last().inputValue()), 'Vorlage aus der Liste: Tage vor Beginn ausgerechnet');
+  await pg.fill('#vl-n', 'Testvorlage'); await pg.click('.vform [data-x="spe"]'); await W(); await idle(); await W();
+  await pg.evaluate(() => { standWaehlen(STAENDE()[0].stand_id); go('checkliste'); }); await W();
+  const n0 = await pg.evaluate(() => D.checklisten.filter(c => c.ref_id === ui.ck.ref).length);
+  await pg.click('.pbar [data-go="vorlagewahl"]'); await W(); await pg.locator('.sheet [data-vw]', { hasText: 'Testvorlage' }).click(); await W(800); await idle(); await W();
+  ok(await pg.evaluate(n => !ui.overlay && ui.page === 'checkliste' && D.checklisten.filter(c => c.ref_id === ui.ck.ref).length > n, n0), 'Vorlage im Fenster angewendet');
+  // Stand einrichten: ohne Leitung, Sortiment unten direkt über den Produkten
+  await pg.evaluate(() => go('standedit')); await W(); await shot('17_standedit');
+  const subs = await pg.locator('.pbody h3.sub').allTextContents();
+  ok(!subs.includes('Leitung') && subs.indexOf('Verantwortlich') >= 0 && subs.indexOf('Verantwortlich') < subs.indexOf('Sortiment'), 'Stand einrichten: Reihenfolge ' + subs.join(', '));
+  ok(await pg.evaluate(() => { const c = document.querySelector('.pbody .chips.wrap'), s = document.querySelector('.pbody .sortiment'); return !!c && !!s && c.nextElementSibling === s && (document.querySelector('.pbody .menu').compareDocumentPosition(c) & 4) > 0; }), 'Kategorien direkt über den Produkten, nach der Aufgabenliste');
+  // Stände bearbeiten → Einrichten → zurück zu „Stände bearbeiten“
+  await pg.evaluate(() => go('staendeedit')); await pg.waitForSelector('[data-sted]'); await W();
+  ok(!/Standleitung|★/.test(await pg.locator('.pbody').innerText()), 'Stände bearbeiten ohne Leitung');
+  await pg.locator('[data-sted]').first().click(); await W(); await pg.click('[data-back]'); await W();
+  ok(await pg.evaluate(() => ui.page === 'staendeedit'), 'Einrichten: zurück zu Stände bearbeiten');
+  // Organisation: nur „Stand“, ohne Standname und andere Stände
+  await pg.evaluate(() => { ui.page = null; home(); }); await W();
+  await pg.click('[data-burger]'); await W();
+  ok((await pg.locator('.drawer .dsub').allTextContents()).includes('Stand') && await pg.locator('.drawer [data-stand]').count() === 0, 'Organisation ohne Standname und Standliste');
+  await pg.click('[data-burger]'); await W();
+  // Stand oben wechseln: im Menüpunkt bleiben
+  await pg.evaluate(() => go('checkliste')); await W();
+  const sid0 = await pg.evaluate(() => S.stand_id);
+  await pg.click('[data-ort]'); await W(); await pg.locator('[data-stand][aria-current="false"]').first().click(); await W();
+  ok(await pg.evaluate(s => S.stand_id !== s && ui.page === 'checkliste' && ui.ck.ref === S.stand_id, sid0), 'Stand oben gewechselt: zurück in die Aufgabenliste');
+  await pg.evaluate(() => go('auswertung')); await W(); await pg.click('[data-ort]'); await W(); await pg.locator('[data-stand]').first().click(); await W();
+  ok(await pg.evaluate(() => ui.page === 'auswertung'), 'Auch aus der Auswertung');
+  // Kasse: nach anderem Menü von oben, nach Nachrichten wie vorher; Warenkorb bleibt
+  await pg.evaluate(() => { S.stand_id = STAENDE().find(s => s.name === 'Zweiter Stand').stand_id; home(); }); await W();
+  const kz = await pg.locator('.filters .chip').count();
+  if (kz > 1) await pg.locator('.filters .chip').nth(1).click(); await W();
+  await pg.click('.grid .tile'); await W();
+  await pg.evaluate(() => { document.getElementById('gw').scrollTop = 60; }); await W();
+  const pos = await pg.evaluate(() => document.getElementById('gw').scrollTop);
+  await pg.evaluate(() => go('hinweise')); await W(); await pg.evaluate(() => home()); await W();
+  ok(await pg.evaluate(([p, k]) => document.getElementById('gw').scrollTop === p && (k < 2 || ui.kat !== 'Alle'), [pos, kz]) && pos > 0, 'Nach Nachrichten: Kasse wie vorher (' + pos + ' px)');
+  await pg.evaluate(() => go('profil')); await W(); await pg.evaluate(() => home()); await W();
+  ok(await pg.evaluate(() => document.getElementById('gw').scrollTop === 0 && ui.kat === 'Alle' && cartCount() === 1), 'Nach anderem Menü: Kasse von oben, Warenkorb bleibt');
+  // Nachrichten: neue Bezeichnungen
+  await pg.evaluate(() => go('hinweise')); await W();
+  ok((await pg.locator('.pbar').innerText()).includes('Neue Nachricht') && (await pg.locator('.pbar').innerText()).includes('Neue Rückmeldung'), 'Neue Nachricht / Neue Rückmeldung');
+  // Storno: von wem
+  await pg.evaluate(() => { S.cart = {}; home(); }); await W();
+  await pg.click('.grid .tile'); await W(); await pg.click('[data-pay]'); await W(); await pg.click('.sheet [data-x="save"]'); await W(600); await idle(); await W();
+  await pg.evaluate(() => go('standbons')); await pg.waitForSelector('[data-ask]', { timeout: 10000 }); await W();
+  await pg.locator('[data-ask]').first().click(); await W(); await pg.locator('[data-storno]').first().click(); await W(); await idle(); await W(800);
+  ok(/storniert von Ich/.test(await pg.locator('.pbody').innerText()), 'Storno: von wem');
+  await shot('18_storno');
   // Standleitung
   await start('Standleitung');
   await pg.click('[data-burger]'); await W(); await shot('13_menu_sl');

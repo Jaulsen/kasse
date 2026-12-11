@@ -167,7 +167,7 @@ const lzStandFrei = sid => eingeteilt(sid) || leitet(sid) || darfStand(sid);
 function lzKacheln(i) {
   const g = gruppen();
   const org = (g.find(x => x.titel === 'Organisation') || { teile: [] }).teile;
-  const teil = t => ((org.find(x => x.titel === t || x.titel.indexOf(t + ' ·') === 0) || {}).items || []).filter(x => x[0].indexOf('~stand:') !== 0);
+  const teil = t => (org.find(x => x.titel === t) || {}).items || [];
   const extra = k =>
     g
       .filter(x => !x.titel)
@@ -430,9 +430,7 @@ function lzEiHtml(i) {
         return `<i style="left:${x}%;top:${y}%;--d:${((y - 41) / 30).toFixed(2)}s"></i>`;
       })
       .join('')}</span>${lzMaBild('markt_ohnestern', 'lzzier lzeistern')}${lzMaBild('lilie', 'lzzier lzlilie')}${ei('baum', 70, 46, 30, 18)}`;
-  const d = new Date(),
-    m = d.getMinutes();
-  return `<span class="lzuhr" style="left:77.49%;top:35.29%"><i style="--r:${((d.getHours() % 12) + m / 60) * 30}deg"></i><i class="m" style="--r:${m * 6}deg"></i></span><span class="lzklang"></span>${ei('turm', 72.5, 27, 10, 13)}`;
+  return `<span class="lzklang"></span>${ei('turm', 72.5, 27, 10, 13)}`;
 }
 let lzEiTipps = [];
 function lzEi(b) {
@@ -701,7 +699,9 @@ function lzKopf() {
     lzSzenenHtml(lzSprung(kette) ? [kette[0], kette[kette.length - 1]] : kette, 'k', innen) + '<div class="lzschnee" aria-hidden="true"></div>';
   app.classList.toggle('lzunter', unter);
   app.classList.toggle('lzrueck', !!ui.lzRueck);
-  ui.lzRueck = false;
+  app.classList.toggle('lzgezogen', !!ui.lzGezogen);
+  app.classList.remove('lzzugbild');
+  ui.lzRueck = ui.lzGezogen = false;
   /* Unterseite: Glaskarten über dem unscharfen Bild der Ebene */
   if (unter)
     return `<div class="lzhinter" aria-hidden="true"><img src="${lzFotoUrl(LZ_FOTO[i])}" alt="" style="object-position:${LZ_FOKUS[LZ_FOTO[i]].map(v => v * 100 + '%').join(' ')}"></div><header class="lzkopf schmal e${i}" data-lzkopf>${lzOben(i)}</header>`;
@@ -793,6 +793,33 @@ function lzGeste(el, fn, beimStart, nurMaus) {
     });
   });
 }
+/* Ziel von „Zurück“: Elternseite oder Ebene */
+function lzZurueckZiel() {
+  if (!ui.page) return null;
+  const p = P[ui.page],
+    e = p && p.eltern && (typeof p.eltern === 'function' ? p.eltern() : p.eltern);
+  return e || lzZurueck(ui.page);
+}
+/* Beim Ziehen liegt das Ziel schon darunter: die Elternseite oder das scharfe Bild der Ebene */
+function lzUnterlage(pg, an) {
+  const alt = app.querySelector('.lzunterlage');
+  if (alt) alt.remove();
+  app.classList.remove('lzzugbild');
+  if (!an) return;
+  const z = lzZurueckZiel();
+  if (z && P[z] && LZ.indexOf(z) < 0) {
+    try {
+      const r = pg.getBoundingClientRect(),
+        ra = app.getBoundingClientRect();
+      app.insertAdjacentHTML(
+        'beforeend',
+        `<div class="lzunterlage" aria-hidden="true" style="top:${r.top - ra.top}px;left:${r.left - ra.left}px;width:${r.width}px;height:${r.height}px">${seite(z)[0].replace(' rein"', '"')}</div>`
+      );
+      return;
+    } catch (e) {}
+  }
+  app.classList.add('lzzugbild');
+}
 /* Seite mit dem Finger nach rechts hinausschieben: weit genug oder schnell = zurück, sonst zurückfedern */
 function lzZiehen(pg, zurueck) {
   let x0 = 0,
@@ -826,6 +853,7 @@ function lzZiehen(pg, zurueck) {
         zug = dx > 0 && dx > Math.abs(dy) * 1.4;
         if (!zug) return;
         pg.classList.add('lzzug');
+        lzUnterlage(pg, true);
       }
       if (e.cancelable) e.preventDefault();
       setze(Math.max(0, dx));
@@ -840,15 +868,18 @@ function lzZiehen(pg, zurueck) {
     if (dx > w * 0.3 || (dx > 40 && v > 0.5)) {
       setze(w, true);
       setTimeout(() => {
+        ui.lzGezogen = true;
         zurueck();
         if (pg.isConnected) {
           setze(0, true);
           pg.classList.remove('lzzug');
+          lzUnterlage(pg, false);
         }
       }, 200);
     } else {
       setze(0, true);
       pg.classList.remove('lzzug');
+      setTimeout(() => !pg.classList.contains('lzzug') && lzUnterlage(pg, false), 230);
     }
   };
   pg.addEventListener('touchend', los, { passive: true });

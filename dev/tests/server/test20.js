@@ -13,7 +13,7 @@ const jetzt = Date.now();
 // migration on first request
 let r = call({ aktion: 'ping' });
 ok(
-  r.version === '3.0-vorschau' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
+  r.version === '3.1-vorschau' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
   'Migration: Märkte→Stände, neue Märkte, Spalten umbenannt'
 );
 ok(
@@ -77,9 +77,11 @@ ok(
   'Marktleitung vergibt Standleitung'
 );
 ok(!call(Object.assign({ aktion: 'benutzer_aendern', ziel_id: SV.benutzer_id, rolle: 'Admin' }, M), true).ok, 'Marktleitung darf keine Admins');
+call(Object.assign({ aktion: 'verantwortung', art: 'stand', ref_id: S1, ziel_id: SV.benutzer_id, modus: 'teilen' }, M), true);
+const hv = call(Object.assign({ aktion: 'hinweise' }, SV)).hinweise.find(x => x.typ === 'verantwortung');
 ok(
-  call(Object.assign({ aktion: 'zustaendigkeit', art: 'stand', ref_id: S1, ziel_id: SV.benutzer_id, an: true }, M), true).ok,
-  'Sven dem Stand zugeordnet'
+  call(Object.assign({ aktion: 'hinweis_aktion', typ: 'verantwortung', id: hv.id, aktion2: 'ja' }, SV), true).ok,
+  'Sven für den Stand verantwortlich'
 );
 let st = call(Object.assign({ aktion: 'stammdaten' }, SV));
 ok(st.rechte.staende.join() === S1 && st.staende.some(s => s.stand_id === S1), 'Rechte nur für eigenen Stand');
@@ -129,14 +131,7 @@ ok(
   'Kategorie Preis je Markt (Admin)'
 );
 r = call(Object.assign({ aktion: 'preis_speichern', markt_id: MK, produkt_id: 'P004', preis: 300, stand_id: S1 }, SV), true);
-ok(r.ok && r.vorschlag, 'Standleitung (nicht verantwortlich) schlägt Preis vor');
-let hp = call(Object.assign({ aktion: 'hinweise' }, M)).hinweise.find(h => h.typ === 'aenderung');
-ok(hp && /Preis/.test(hp.titel), 'Verantwortliche sieht Preisvorschlag: ' + (hp && hp.titel + ' ' + hp.text));
-ok(call(Object.assign({ aktion: 'hinweis_aktion', typ: 'aenderung', id: hp.id, aktion2: 'ja' }, M), true).ok, 'Preisvorschlag angenommen');
-ok(
-  call(Object.assign({ aktion: 'stammdaten' }, SV)).nachrichten.some(n => /angenommen/.test(n.titel)),
-  'Vorschlagende bekommt Nachricht'
-);
+ok(r.ok && !r.vorschlag, 'Standverantwortlicher setzt Preis für den Markt');
 st = call(Object.assign({ aktion: 'stammdaten' }, HA));
 ok(
   st.preise.some(p => p.markt_id === MK && p.produkt_id === 'P004' && p.preis === 300) &&
@@ -218,6 +213,10 @@ r = call(
   true
 );
 ok(r.erledigt.length === 1, 'Standleitung storniert Bon am Stand');
+{
+  const bl = call(Object.assign({ aktion: 'bons_liste', stand_id: S1, datum: heute }, SV)).bons.find(b => b.bon_id === 'B1');
+  ok(bl && bl.status === 'storniert' && bl.storniert_von === 'Sven' && bl.storniert_am, 'Storno: von wem und wann');
+}
 let tP = einladen('Paul', SV);
 r = reg(tP, '6666', 'gP');
 const PA = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gP' };
@@ -225,7 +224,7 @@ const PA = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gP' };
 st = call(Object.assign({ aktion: 'struktur' }, SV));
 ok(st.staende.length === 1 && st.maerkte.length === 1, 'Struktur: Standleitung sieht nur eigenes');
 st = call(Object.assign({ aktion: 'struktur' }, F));
-ok(st.maerkte.length === 2 && st.personen.length >= 3, 'Struktur: Admin sieht alles');
+ok(st.maerkte.length === 2 && !st.personen, 'Struktur: Admin sieht alles, ohne Personenliste');
 // archive stand by Standleitung
 r = call(Object.assign({ aktion: 'stand_speichern', stand: { stand_id: S1, name: 'Waffelstand', kategorien: 'ALLE', archiviert: true } }, SV), true);
 ok(!r.ok && /Marktverantwortliche/.test(r.fehler), 'Standleitung kann nicht archivieren');

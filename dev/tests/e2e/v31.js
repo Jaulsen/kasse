@@ -118,7 +118,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.evaluate(() => document.querySelector('[data-lzei="baum"]').parentElement.classList.contains('lzei-an')), 'Baum: dreimal tippen, Lilie');
   await pg.evaluate(() => go('lz_verein')); await W(1200);
   await pg.click('[data-lzei="turm"]', { force: true }); await W(200);
-  ok(await pg.evaluate(() => document.querySelector('.lzuhr').parentElement.classList.contains('lzei-an')), 'Turmuhr: Glocken');
+  ok(await pg.evaluate(() => document.querySelector('.lzklang').parentElement.classList.contains('lzei-an') && !document.querySelector('.lzuhr')), 'Turm: Glocken ohne Uhr');
   await pg.evaluate(() => toast('Test')); await W(100);
   ok(await pg.evaluate(() => getComputedStyle(document.querySelector('.toast')).backgroundColor !== getComputedStyle(document.querySelector('.toast')).color), 'Meldung lesbar im dunklen Design');
   await pg.evaluate(() => home()); await W(1200);
@@ -160,6 +160,35 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(await pg.evaluate(() => go('lz_verein')) || (await pg.locator('[data-lzk="rundschreiben"]').count()) === 0, 'Verein ohne Nachricht an alle');
   await pg.evaluate(() => go('hinweise')); await W(); await pg.click('[data-go="rundschreiben"]'); await W();
   await pg.click('.page [data-back]'); await W(); ok(await pg.evaluate(() => ui.page === 'hinweise'), 'Nachricht schreiben (Nachrichten): zurück in die Nachrichten');
+  // Stände bearbeiten -> Einrichten: zweimal zurückwischen führt in die Markt-Ebene
+  await pg.evaluate(() => go('lz_markt')); await W(1200); await pg.click('[data-lzk="staendeedit"]', { force: true }); await pg.waitForSelector('[data-sted]'); await W();
+  await pg.locator('[data-sted]').first().click(); await W();
+  await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'staendeedit'), 'Einrichten: zurückwischen -> Stände bearbeiten');
+  await wisch('.page .pbody', 180); ok(await pg.evaluate(() => ui.page === 'lz_markt'), 'Nochmal: -> Markt-Ebene');
+  // Ziehen: das Ziel liegt schon darunter (Elternseite bzw. scharfes Bild der Ebene)
+  const ziehT = async (dx, los) => pg.evaluate(([dx, los]) => {
+    const pg = document.querySelector('.page'), r = pg.getBoundingClientRect(), y = r.top + 200, x = r.left + 40;
+    const t = cx => new Touch({ identifier: 1, target: pg, clientX: cx, clientY: y });
+    pg.dispatchEvent(new TouchEvent('touchstart', { touches: [t(x)], bubbles: true }));
+    pg.dispatchEvent(new TouchEvent('touchmove', { touches: [t(x + 20)], bubbles: true, cancelable: true }));
+    pg.dispatchEvent(new TouchEvent('touchmove', { touches: [t(x + dx)], bubbles: true, cancelable: true }));
+    if (los) pg.dispatchEvent(new TouchEvent('touchend', { touches: [], bubbles: true }));
+  }, [dx, los]);
+  await pg.click('[data-lzk="staendeedit"]', { force: true }); await pg.waitForSelector('[data-sted]'); await W();
+  await pg.locator('[data-sted]').first().click(); await W();
+  await ziehT(35, false); await W(100); await shot('zieh_seite');
+  ok(await pg.evaluate(() => !!document.querySelector('.lzunterlage .page') && /Stände bearbeiten/.test(document.querySelector('.lzunterlage h1').textContent)), 'Ziehen: Elternseite liegt darunter');
+  await pg.evaluate(() => document.querySelector('.page').dispatchEvent(new TouchEvent('touchend', { touches: [], bubbles: true }))); await W(500);
+  ok(await pg.evaluate(() => ui.page === 'standedit' && !document.querySelector('.lzunterlage')), 'Kurz gezogen: bleibt, Unterlage weg');
+  await ziehT(300, true); await W(600);
+  ok(await pg.evaluate(() => ui.page === 'staendeedit' && !document.querySelector('.lzunterlage') && !app.classList.contains('lzrueck')), 'Weit gezogen: Elternseite ohne zweite Einblendung');
+  await ziehT(35, false); await W(100); await shot('zieh_ebene');
+  ok(await pg.evaluate(() => app.classList.contains('lzzugbild') && !document.querySelector('.lzunterlage')), 'Ziehen zur Ebene: Bild der Ebene scharf');
+  await pg.evaluate(() => document.querySelector('.page').dispatchEvent(new TouchEvent('touchend', { touches: [], bubbles: true }))); await W(500);
+  // Kasse nach einer Ebene: Bild wieder da
+  await pg.evaluate(() => { ui.lzKlein = true; home(); }); await W(1200);
+  await pg.evaluate(() => { ui.lzKlein = true; render(); go('lz_stand'); }); await W(1200); await pg.evaluate(() => home()); await W(1200);
+  ok(await pg.evaluate(() => !ui.lzKlein && !app.classList.contains('lzklein')), 'Kasse nach anderem Menü: Bild wieder sichtbar');
   // Produkte schließen führt in die Ebene zurück
   await pg.evaluate(() => go('lz_verein')); await W(); await pg.click('[data-lzk="~produkte"]'); await W(500);
   await pg.click('[data-endsvc]'); await W(); ok(await pg.evaluate(() => ui.page === 'lz_verein' && !ui.service), 'Produkte schließen: zurück in den Verein');

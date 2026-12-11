@@ -57,6 +57,7 @@ function bonKarte(b, kannStorno, extra) {
     <div class="hd"><b class="num${b.summe < 0 ? ' neg' : ''}">${eur(b.summe)}</b><span class="pill ${b.status === 'ok' ? 'ok' : 'st'}">${b.status === 'ok' ? (b.art === 'nachtrag' ? 'Nachtrag' : 'gültig') : 'storniert'}</span></div>
     <span class="muted">${fmtClock(b.zeit)} · ${esc(extra || standName(b.stand_id))}</span>
     <span class="muted">${esc(typeof b.positionen === 'string' ? b.positionen : b.positionen.map(p => p.menge + '× ' + p.produktname).join(', '))}</span>
+    ${b.status !== 'ok' && b.storniert_von ? `<span class="muted">storniert von ${esc(b.storniert_von)}${b.storniert_am ? ' · ' + fmtClock(b.storniert_am) : ''}</span>` : ''}
     ${
       kannStorno
         ? ui.confirm === b.bon_id
@@ -87,11 +88,12 @@ function bindConfirm(root, onYes, attr = 'storno') {
   );
 }
 function stornoEnqueue(id, still) {
+  const am = new Date().toISOString();
   const b = S.bons.find(x => x.bon_id === id);
   if (b) b.status = 'storniert';
   const pending = S.queue.find(q => q.typ === 'Bon' && q.data.bon_id === id);
-  if (pending) pending.data.status = 'storniert';
-  enqueue('Storno', { bon_id: id });
+  if (pending) Object.assign(pending.data, { status: 'storniert', storniert_von: S.user.benutzer_id, storniert_am: am });
+  enqueue('Storno', { bon_id: id, storniert_am: am });
   if (!still) {
     render();
     toast('Storniert');
@@ -468,7 +470,7 @@ P.hinweise = {
     );
   },
   leiste: () =>
-    `${darfSchreiben() ? '<button class="btn ghost" style="flex:1" data-go="rundschreiben">Nachricht schreiben</button>' : ''}<button class="btn ghost" style="flex:1" data-go="feedback">Rückmeldung schreiben</button>`,
+    `${darfSchreiben() ? '<button class="btn ghost" style="flex:1" data-go="rundschreiben">Neue Nachricht</button>' : ''}<button class="btn ghost" style="flex:1" data-go="feedback">Neue Rückmeldung</button>`,
   bind: root => {
     root.querySelectorAll('[data-fr]').forEach(b =>
       b.addEventListener('click', () => {
@@ -533,14 +535,14 @@ P.hinweise = {
   }
 };
 
-/* ---------- Nachricht schreiben: Admins an alle, Verantwortliche an ihre Leute ---------- */
+/* ---------- Neue Nachricht: Admins an alle, Verantwortliche an ihre Leute ---------- */
 P.rundschreiben = {
   form: true,
   eltern: () => (modern() && ui.lzQ && ui.lzQ.seite === 'rundschreiben' ? lzZurueck('rundschreiben') : 'hinweise'),
   verwerfen: () => {
     ui.rs = null;
   },
-  titel: 'Nachricht schreiben',
+  titel: 'Neue Nachricht',
   open: () => {
     const z = schreibZiele();
     ui.rs = ui.rs || (z === null ? { art: 'alle', wert: '' } : { art: z[0] ? z[0].art : 'stand', wert: z[0] ? z[0].ref : '' });
@@ -735,9 +737,12 @@ P.checkliste = {
     return `${l.length ? `<div class="prog"><span style="width:${(((l.length - offen) / l.length) * 100).toFixed(0)}%"></span></div><p class="muted" style="margin:0">${l.length - offen} von ${l.length} erledigt</p>` : ''}
       ${ui.ckForm && !ui.ckForm.punkt_id ? punktForm() : ''}
       ${l.map(zeile).join('') || listeLeer('Noch keine Aufgaben')}
-      ${darf ? `<div class="acts" style="margin-top:6px"><select id="ck-v" aria-label="Vorlage">${optionen([['', 'Vorlage anwenden …']].concat((D.vorlagen || []).map(v => [v.vorlage_id, v.name + (v.typ === 'global' ? ' · global' : '')])), '')}</select><button class="mini-btn" data-go="vorlagen">Vorlagen</button></div>` : '<p class="muted">Ändern dürfen nur die Verantwortlichen.</p>'}`;
+      ${darf ? '' : '<p class="muted">Ändern dürfen nur die Verantwortlichen.</p>'}`;
   },
-  leiste: () => (darfCheck(checkZiel()) && !ui.ckForm ? '<button class="btn wide" data-neu>Aufgabe hinzufügen</button>' : ''),
+  leiste: () =>
+    darfCheck(checkZiel()) && !ui.ckForm
+      ? '<button class="btn" style="flex:1" data-neu>Aufgabe hinzufügen</button><button class="btn ghost sm" style="flex:none" data-go="vorlagewahl">Vorlagen</button>'
+      : '',
   bind: root => {
     const z = checkZiel();
     const n = root.querySelector('[data-neu]');
@@ -760,20 +765,6 @@ P.checkliste = {
         render();
       })
     );
-    const v = root.querySelector('#ck-v');
-    if (v)
-      v.addEventListener('change', () => {
-        if (!v.value) return;
-        const id = v.value;
-        tue(v, async () => {
-          const r = await call({ aktion: 'vorlage_anwenden', art: z.art, ref_id: z.ref, vorlage_id: id }, true);
-          if (r.ok) {
-            toast(r.anzahl + ' Aufgaben übernommen');
-            await sync();
-            render();
-          }
-        });
-      });
     const f = root.querySelector('.pform');
     if (f) bindPunktForm(f, z);
   }
@@ -896,6 +887,35 @@ function bindPunktForm(f, z) {
     render();
   });
 }
+
+/* Vorlage in die Aufgabenliste übernehmen (Fenster über der Liste) */
+OV.vorlagewahl = {
+  titel: () => 'Vorlagen',
+  body: () =>
+    (D.vorlagen || [])
+      .map(
+        v =>
+          `<button class="prow" data-vw="${esc(v.vorlage_id)}"><span class="pn"><b>${esc(v.name)}</b><small>${v.punkte.length} Aufgaben${v.typ === 'global' ? ' · global' : ''}</small></span></button>`
+      )
+      .join('') || listeLeer('Keine Vorlagen'),
+  footer: () => '<button class="btn ghost wide" data-vverw>Vorlagen verwalten</button>',
+  bind: root => {
+    const z = checkZiel();
+    root.querySelectorAll('[data-vw]').forEach(b =>
+      b.addEventListener('click', () =>
+        tue(b, async () => {
+          const r = await call({ aktion: 'vorlage_anwenden', art: z.art, ref_id: z.ref, vorlage_id: b.dataset.vw }, true);
+          if (!r.ok) return;
+          toast(r.anzahl + (r.anzahl === 1 ? ' Aufgabe' : ' Aufgaben') + ' übernommen');
+          ui.overlay = null;
+          await sync();
+          render();
+        })
+      )
+    );
+    root.querySelector('[data-vverw]').addEventListener('click', () => go('vorlagen'));
+  }
+};
 
 /* ---------- Checklisten-Vorlagen ---------- */
 P.vorlagen = {
@@ -1281,8 +1301,10 @@ function bonsMitWartend(liste) {
         pos: d.positionen.map(p => ({ produkt_id: p.produkt_id, menge: p.menge }))
       });
     });
-  const st = new Set(S.queue.filter(q => q.typ === 'Storno').map(q => q.data.bon_id));
-  return l.map(b => (st.has(b.bon_id) ? Object.assign({}, b, { status: 'storniert' }) : b)).sort((a, b) => (b.zeit > a.zeit ? 1 : -1));
+  const st = new Map(S.queue.filter(q => q.typ === 'Storno').map(q => [q.data.bon_id, q.data.storniert_am]));
+  return l
+    .map(b => (st.has(b.bon_id) ? Object.assign({}, b, { status: 'storniert', storniert_von: S.user.name, storniert_am: st.get(b.bon_id) }) : b))
+    .sort((a, b) => (b.zeit > a.zeit ? 1 : -1));
 }
 P.standbons = {
   stand: true,
@@ -1325,7 +1347,7 @@ P.standbons = {
     root.querySelector('[data-nt]').addEventListener('click', () => go('nachtrag'));
     bindConfirm(root, id => {
       const b = ((L.standbons || {}).bons || []).find(x => x.bon_id === id);
-      if (b) b.status = 'storniert';
+      if (b) Object.assign(b, { status: 'storniert', storniert_von: S.user.name, storniert_am: new Date().toISOString() });
       stornoEnqueue(id);
       standBonsLaden();
     });
@@ -1403,7 +1425,7 @@ P.feedback = {
   verwerfen: () => {
     ui.fb = null;
   },
-  titel: 'Rückmeldung',
+  titel: 'Neue Rückmeldung',
   open: () => {
     ui.fb = ui.fb || { typ: 'Problem', text: '', bild: null };
   },
