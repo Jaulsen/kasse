@@ -116,7 +116,9 @@ const TABS = {
     'hinweis',
     'bestaetigt_von',
     'bestaetigt_am',
-    'korrektur_von'
+    'korrektur_von',
+    'storniert_von',
+    'storniert_am'
   ],
   Positionen: [
     'bon_id',
@@ -206,7 +208,6 @@ const AKTIONEN = {
   struktur: struktur_,
   markt_speichern: marktSpeichern_,
   stand_speichern: standSpeichern_,
-  zustaendigkeit: zustaendigkeit_,
   einstellungen_admin: einstellungenAdmin_,
   einstellungen_speichern: einstellungenSpeichern_,
   rueckmeldungen_liste: rueckmeldungenListe_,
@@ -878,12 +879,6 @@ function markt_(id) {
     })[0] || null
   );
 }
-function zustaendig_(b, art, ref) {
-  const id = txt_(b.benutzer_id);
-  return tab_('Zuständigkeiten').zeilen.some(function (z) {
-    return txt_(z.art) === art && txt_(z.ref_id) === txt_(ref) && txt_(z.benutzer_id) === id;
-  });
-}
 /* Gruppierungen (Stämme): Märkte gehören einer Gruppe; ohne Gruppe sehen sie alle */
 function gruppeMarkt_(marktId) {
   const m = markt_(marktId);
@@ -948,7 +943,7 @@ function eigeneStaende_(b) {
     id = txt_(b.benutzer_id);
   const maerkte = {};
   tab_('Zuständigkeiten').zeilen.forEach(function (z) {
-    if (txt_(z.benutzer_id) !== id) return;
+    if (txt_(z.benutzer_id) !== id || !ja_(z.verantwortlich)) return;
     if (txt_(z.art) === 'stand') out[txt_(z.ref_id)] = true;
     else maerkte[txt_(z.ref_id)] = true;
   });
@@ -963,14 +958,10 @@ function leitungIrgendwo_(b) {
   const r = rechte_(b);
   return !!(r.plan || r.bons || r.stand || r.markt || r.admin);
 }
-/* Stand leiten (Personalplan, Bons, Hinweise): Leitungsrecht und Bezug zum Stand */
-function standLeitet_(b, standId) {
-  return standAendern_(b, standId) || zustaendig_(b, 'stand', standId);
-}
 function standRecht_(b, standId, recht) {
   const r = rechte_(b);
   if (recht ? !r[recht] : !(r.plan || r.bons)) return false;
-  return standLeitet_(b, standId);
+  return standAendern_(b, standId);
 }
 function standPruefen_(b, standId, recht) {
   if (!standRecht_(b, standId, recht)) throw new Error('Keine Berechtigung für diesen Stand.');
@@ -1429,8 +1420,7 @@ function stammdaten_(p) {
           name: name_(z.name),
           rolle: rolle_(z),
           gruppe_id: txt_(z.gruppe_id),
-          eingeladen: status_(z) === 'eingeladen',
-          leitung: kann_(z, 'plan') || kann_(z, 'bons')
+          eingeladen: status_(z) === 'eingeladen'
         };
       })
       .sort(function (a, c) {
@@ -1721,7 +1711,6 @@ const WARTESCHLANGE = [
   'rueckmeldung_status',
   'benutzer_aendern',
   'preis_speichern',
-  'zustaendigkeit',
   'nachricht_gelesen',
   'checkpunkt_speichern',
   'checkpunkt_loeschen',
@@ -1762,7 +1751,7 @@ function bonSpeichern_(d, p, en, bons) {
     if (!(b && standRecht_(b, standId, 'bons'))) hinweise.push('Nachtrag ohne Berechtigung');
   } else if (b) {
     if (!kann_(b, 'kassieren')) hinweise.push('ohne Recht Kassieren');
-    else if (!eingeteiltAm_(d.benutzer_id, tag_(zeit))[standId] && !standLeitet_(b, standId)) hinweise.push('nicht eingeteilt');
+    else if (!eingeteiltAm_(d.benutzer_id, tag_(zeit))[standId] && !standAendern_(b, standId)) hinweise.push('nicht eingeteilt');
     if (s && !innerhalbMarktzeit_(s, zeit)) hinweise.push('außerhalb Marktzeit');
   }
   if (hinweise.length) geschrieben_ = true; // Hinweis an die Leitung
@@ -1781,7 +1770,9 @@ function bonSpeichern_(d, p, en, bons) {
     art: d.art === 'nachtrag' ? 'nachtrag' : 'kasse',
     empfangen_am: new Date(),
     hinweis: hinweise.join('; '),
-    korrektur_von: txt_(d.korrektur_von)
+    korrektur_von: txt_(d.korrektur_von),
+    storniert_von: storniert ? txt_(d.storniert_von) || txt_(d.benutzer_id) : '',
+    storniert_am: storniert ? new Date(d.storniert_am || zeit) : ''
   });
   d.positionen.forEach(function (pos, i) {
     bons.positionen.push({
@@ -1835,6 +1826,8 @@ function stornieren_(d, benutzerId) {
   if (txt_(bon.status) === 'storniert') return;
   if (txt_(bon.hinweis) && !txt_(bon.bestaetigt_am)) geschrieben_ = true;
   setzen_(vk, bon, 'status', 'storniert');
+  setzen_(vk, bon, 'storniert_von', txt_(benutzerId));
+  setzen_(vk, bon, 'storniert_am', new Date(d.storniert_am || Date.now()));
   protokoll_(
     'Storno',
     b,
@@ -1855,7 +1848,7 @@ function verfuegbarkeitSetzen_(d, benutzerId) {
   const b = benutzer_(benutzerId);
   if (!b || status_(b) !== 'aktiv') throw new Error('Keine Berechtigung.');
   const standId = txt_(d.stand_id || d.markt_id);
-  const leitung = standLeitet_(b, standId) && (kann_(b, 'plan') || kann_(b, 'bons'));
+  const leitung = standAendern_(b, standId) && (kann_(b, 'plan') || kann_(b, 'bons'));
   const status = ['verfuegbar', 'ausverkauft', 'nicht_da'].indexOf(d.status) >= 0 ? d.status : 'verfuegbar';
   if (!leitung && status !== 'ausverkauft') throw new Error('Nur „ausverkauft“ melden ist erlaubt.');
   const t = tab_('Verfügbarkeit');
@@ -1935,7 +1928,7 @@ function planMarkt_(b, marktId) {
     rechte_(b).stand === 'alle' ||
     marktAendern_(b, marktId) ||
     staendeVon_(marktId).some(function (sid) {
-      return standLeitet_(b, sid);
+      return standAendern_(b, sid);
     })
   );
 }
@@ -2219,7 +2212,7 @@ function hinweisAktion_(p) {
       }
     } else if (p.typ === 'ausverkauft') {
       const parts = txt_(p.id).split('|');
-      if (!standLeitet_(b, parts[0])) throw new Error('Keine Berechtigung für diesen Stand.');
+      if (!standAendern_(b, parts[0])) throw new Error('Keine Berechtigung für diesen Stand.');
       const t = tab_('Verfügbarkeit');
       const z = t.zeilen.filter(function (x) {
         return txt_(x.stand_id) === parts[0] && txt_(x.produkt_id) === parts[1];
@@ -3095,26 +3088,10 @@ function preisSpeichern_(p) {
     staende.some(function (s) {
       return standAendern_(b, s.stand_id);
     });
+  if (!direkt) throw new Error('Keine Berechtigung.');
   return sperre_(function () {
-    if (direkt) {
-      preisUebernehmen_(b, p.markt_id, p.produkt_id, p.preis);
-      return { ok: true };
-    }
-    const s = staende.filter(function (x) {
-      return txt_(x.stand_id) === txt_(p.stand_id) && standRecht_(b, x.stand_id);
-    })[0];
-    if (!s) throw new Error('Keine Berechtigung.');
-    const pr = tab_('Produkte').zeilen.filter(function (x) {
-      return txt_(x.produkt_id) === txt_(p.produkt_id);
-    })[0];
-    const wert = p.preis === null || p.preis === '' || p.preis === undefined ? 'Standardpreis' : euro_(p.preis).toFixed(2).replace('.', ',') + ' €';
-    return vorschlag_(b, 'preis', txt_(p.markt_id), 'stand:' + txt_(s.stand_id), {
-      titel: 'Preis ' + (pr ? txt_(pr.name) : ''),
-      text: wert + ' · ' + txt_(markt.name),
-      markt_id: txt_(p.markt_id),
-      produkt_id: txt_(p.produkt_id),
-      preis: p.preis
-    });
+    preisUebernehmen_(b, p.markt_id, p.produkt_id, p.preis);
+    return { ok: true };
   });
 }
 function preisUebernehmen_(b, marktId, produktId, preis) {
@@ -3152,15 +3129,13 @@ function preisUebernehmen_(b, marktId, produktId, preis) {
 function struktur_(p) {
   const b = auth_(p);
   const namen = namen_();
-  const zust = tab_('Zuständigkeiten').zeilen.map(function (z) {
-    return {
-      art: txt_(z.art),
-      ref_id: txt_(z.ref_id),
-      benutzer_id: txt_(z.benutzer_id),
-      name: namen[txt_(z.benutzer_id)] || '',
-      verantwortlich: ja_(z.verantwortlich)
-    };
-  });
+  const zust = tab_('Zuständigkeiten')
+    .zeilen.filter(function (z) {
+      return ja_(z.verantwortlich);
+    })
+    .map(function (z) {
+      return { art: txt_(z.art), ref_id: txt_(z.ref_id), benutzer_id: txt_(z.benutzer_id), name: namen[txt_(z.benutzer_id)] || '' };
+    });
   // Ampel: Checkliste, Verantwortliche, Lücken im Plan am nächsten Standtag
   const ck = {};
   tab_('Checklisten').zeilen.forEach(function (z) {
@@ -3185,7 +3160,7 @@ function struktur_(p) {
         gruppe_id: txt_(z.gruppe_id),
         recht: marktRecht_(b, z.markt_id),
         aendern: marktAendern_(b, z.markt_id),
-        leitung: zust.filter(function (x) {
+        verantw: zust.filter(function (x) {
           return x.art === 'markt' && x.ref_id === txt_(z.markt_id);
         }),
         check: ck['markt:' + txt_(z.markt_id)] || [0, 0]
@@ -3209,7 +3184,7 @@ function struktur_(p) {
         kategorien: !k || k.toUpperCase() === 'ALLE' ? 'ALLE' : k.split(/[;,]/).map(txt_).filter(String),
         recht: standRecht_(b, z.stand_id),
         aendern: standAendern_(b, z.stand_id),
-        leitung: zust.filter(function (x) {
+        verantw: zust.filter(function (x) {
           return x.art === 'stand' && x.ref_id === txt_(z.stand_id);
         }),
         check: ck['stand:' + txt_(z.stand_id)] || [0, 0],
@@ -3233,20 +3208,6 @@ function struktur_(p) {
     );
   });
   const out = { ok: true, maerkte: sichtbar, staende: staende };
-  out.personen = tab_('Benutzer')
-    .zeilen.filter(function (z) {
-      return status_(z) !== 'gesperrt' && !ja_(z.entfernt) && personSichtbar_(b, z);
-    })
-    .map(function (z) {
-      return {
-        benutzer_id: txt_(z.benutzer_id),
-        name: name_(z.name),
-        rolle: rolle_(z),
-        gruppe_id: txt_(z.gruppe_id),
-        eingeladen: status_(z) === 'eingeladen',
-        leitung: kann_(z, 'plan') || kann_(z, 'bons')
-      };
-    });
   return out;
 }
 /* Nächster Standtag: wie viele Minuten der Standzeit niemand eingeteilt ist */
@@ -3391,19 +3352,7 @@ function standSpeichern_(p) {
         if (d.archiviert) throw new Error('Archivieren nur durch Marktverantwortliche.');
         d.archiviert = ja_(z.archiviert);
       }
-      if (!standAendern_(b, d.stand_id)) {
-        standPruefen_(b, d.stand_id);
-        const w = standWerte_(d),
-          was = [];
-        if (w.name !== txt_(z.name)) was.push('Name');
-        if (w.kategorien !== (txt_(z.kategorien) || 'ALLE')) was.push('Sortiment');
-        if (!was.length) return { ok: true, stand_id: txt_(d.stand_id) };
-        return vorschlag_(b, 'stand', txt_(d.stand_id), 'stand:' + txt_(d.stand_id), {
-          titel: 'Änderung Stand ' + txt_(z.name),
-          text: was.join(', '),
-          stand: d
-        });
-      }
+      if (!standAendern_(b, d.stand_id)) throw new Error('Nur Verantwortliche.');
       standUebernehmen_(d, b);
       return { ok: true, stand_id: txt_(d.stand_id) };
     }
@@ -3435,27 +3384,6 @@ function standUebernehmen_(d, b) {
   if (was.length) protokoll_('Stände', b, txt_(z.name) + ': ' + was.join(', '));
   Object.keys(w).forEach(function (k) {
     setzen_(t, z, k, w[k]);
-  });
-}
-
-function zustaendigkeit_(p) {
-  const b = auth_(p);
-  const art = p.art === 'markt' ? 'markt' : 'stand';
-  return sperre_(function () {
-    if (art === 'markt' ? !marktAendern_(b, p.ref_id) : !standAendern_(b, p.ref_id)) throw new Error('Nur Verantwortliche.');
-    const ziel = benutzer_(p.ziel_id);
-    if (!ziel) throw new Error('Person nicht gefunden.');
-    const t = tab_('Zuständigkeiten');
-    const z = t.zeilen.filter(function (x) {
-      return txt_(x.art) === art && txt_(x.ref_id) === txt_(p.ref_id) && txt_(x.benutzer_id) === txt_(p.ziel_id);
-    })[0];
-    if (p.an && !z)
-      anhaengen_(t, [{ art: art, ref_id: p.ref_id, benutzer_id: p.ziel_id, erstellt_von: txt_(b.benutzer_id), erstellt_am: new Date() }]);
-    if (!p.an && z) {
-      if (ja_(z.verantwortlich)) throw new Error('Verantwortliche zuerst über „Verantwortung“ ändern.');
-      loeschen_(t, z);
-    }
-    return { ok: true };
   });
 }
 
@@ -3583,7 +3511,7 @@ function checklistenFuer_(b) {
       return !!s && !ja_(s.archiviert) && standRecht_(b, z.ref_id);
     }
     const m = markt_(z.ref_id);
-    return !!m && !ja_(m.archiviert) && (marktRecht_(b, z.ref_id) || zustaendig_(b, 'markt', z.ref_id));
+    return !!m && !ja_(m.archiviert) && marktRecht_(b, z.ref_id);
   };
   return tab_('Checklisten')
     .zeilen.filter(function (z) {
@@ -4086,7 +4014,19 @@ function bonsListe_(p) {
   return {
     ok: true,
     datum: tag,
-    bons: spaltenLesen_(kopf_('Verkäufe'), ['bon_id', 'zeit', 'stand_id', 'benutzer_id', 'summe', 'status', 'art', 'hinweis', 'bestaetigt_am'])
+    bons: spaltenLesen_(kopf_('Verkäufe'), [
+      'bon_id',
+      'zeit',
+      'stand_id',
+      'benutzer_id',
+      'summe',
+      'status',
+      'art',
+      'hinweis',
+      'bestaetigt_am',
+      'storniert_von',
+      'storniert_am'
+    ])
       .filter(function (z) {
         return tag_(z.zeit) === tag && txt_(z.stand_id) === txt_(p.stand_id);
       })
@@ -4102,7 +4042,9 @@ function bonsListe_(p) {
           bestaetigt: !!txt_(z.bestaetigt_am),
           positionen: (pos[txt_(z.bon_id)] || []).join(', '),
           pos: posL[txt_(z.bon_id)] || [],
-          benutzer_id: txt_(z.benutzer_id)
+          benutzer_id: txt_(z.benutzer_id),
+          storniert_von: namen[txt_(z.storniert_von)] || '',
+          storniert_am: txt_(z.storniert_am) ? iso_(z.storniert_am) : ''
         };
       })
       .sort(function (a, c) {

@@ -697,7 +697,11 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   #app.lzunter .lzkopf.schmal { background: transparent; }
   #app.lzunter .page { --bg: transparent; --surface: rgba(16,28,52,.6); --line: rgba(255,255,255,.16); background: transparent; }
   #app.lzunter .pbar { background: rgba(8,16,32,.72); }
-  #app.lzunter .page.lzzug { box-shadow: -14px 0 30px rgba(0,0,0,.45); }
+  #app.lzunter .page.lzzug { position: relative; z-index: 2; box-shadow: -14px 0 30px rgba(0,0,0,.45); background: rgba(12,22,40,.4); -webkit-backdrop-filter: blur(14px) brightness(.5) saturate(1.15); backdrop-filter: blur(14px) brightness(.5) saturate(1.15); }
+  .lzunterlage { position: absolute; z-index: 1; display: flex; flex-direction: column; pointer-events: none; }
+  .lzhinter img { transition: filter .18s; }
+  #app.lzzugbild .lzhinter img { filter: none; }
+  #app.lzgezogen .page.rein { animation: none !important; }
   @keyframes lzrein { from { transform: translateX(100%); } }
   @keyframes lzrueck { from { opacity: 0; transform: translateX(-24px); } }
   #app.ui-modern :is(.toast, pre.rows) { background: #22314F; color: #F2F4F7; border: 1px solid rgba(255,255,255,.18); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
@@ -752,17 +756,14 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   /* Versteckt: Baum mit Lilie (Markt), Turmuhr mit Glocken (Verein), Fadenkreuz (Mein Bereich) */
   .lzei { position: absolute; z-index: 1; border: 0; padding: 0; background: none; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
   .lzhud .lzei { min-width: 44px; min-height: 44px; transform: translate(-6px, -6px); }
-  .lzbaum i { position: absolute; width: 1.3%; aspect-ratio: 1; margin: -.65% 0 0 -.65%; border-radius: 50%; background: #FFF1C9; box-shadow: 0 0 6px 2px rgba(255,214,120,.9); opacity: 0; pointer-events: none; }
-  .lzei-an > .lzbaum i { animation: lzwelle 1.8s ease-in-out infinite; animation-delay: var(--d); }
-  @keyframes lzwelle { 0%, 100% { opacity: 0; transform: scale(.6); } 45% { opacity: 1; transform: scale(1.3); } }
+  .lzwelle { opacity: 0; pointer-events: none; }
+  .lzei-an > .lzwelle { animation: lzwelle 1.6s ease-in-out infinite; }
+  .lzei-an > .lzwelle.w2 { animation-delay: .2s; } .lzei-an > .lzwelle.w3 { animation-delay: .4s; } .lzei-an > .lzwelle.w4 { animation-delay: .6s; }
+  @keyframes lzwelle { 0%, 70%, 100% { opacity: 0; } 25% { opacity: 1; } }
   .lzeistern, .lzlilie { opacity: 0; transition: opacity .6s; }
   .lzei-an > .lzeistern { opacity: 1; }
   .lzei-an > .lzlilie { opacity: 1; animation: lzlilie 1.1s cubic-bezier(.2,.9,.3,1.3) .25s backwards; }
   @keyframes lzlilie { from { opacity: 0; transform: scale(.2) rotate(-150deg); } }
-  .lzuhr { position: absolute; width: 3.4%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(#FFF3D6 55%, #C99A55 60%, #5A3A18 72%); box-shadow: 0 0 6px rgba(255,200,120,.6); transition: transform .5s cubic-bezier(.2,.9,.3,1.2); pointer-events: none; }
-  .lzuhr i { position: absolute; left: 50%; bottom: 50%; width: 9%; height: 26%; margin-left: -4.5%; border-radius: 2px; background: #2B1C0C; transform-origin: 50% 100%; transform: rotate(var(--r)); }
-  .lzuhr i.m { height: 36%; width: 6%; margin-left: -3%; }
-  .lzei-an > .lzuhr { transform: translate(-50%, -50%) scale(2.6); box-shadow: 0 0 18px 4px rgba(255,210,130,.8); }
   .lzklang { position: absolute; left: 77.4%; top: 31.5%; width: 9%; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; }
   .lzklang::before, .lzklang::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255,220,150,.8); opacity: 0; }
   .lzei-an > .lzklang::before { animation: lzklang 1.1s ease-out 3; }
