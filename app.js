@@ -836,6 +836,10 @@ function softRender(changed) {
 const dock = () => window.innerWidth >= 900;
 /* Seiten, die wie Überlagerungen wirken: danach bleibt die Kasse, wie sie war */
 const UEBERLAGERT = ['hinweise', 'abgleich', 'rundschreiben', 'feedback'];
+function leistenFarbe(f) {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m && m.content !== f) m.content = f;
+}
 function render() {
   save();
   const lz = modern();
@@ -843,6 +847,7 @@ function render() {
   const lzk = lz ? ' ui-modern' + lzFxKlassen() + (ui.page && LZ.indexOf(ui.page) > 0 ? ' lzvoll' : '') : '';
   app.className = 'schrift-' + (S.schrift || 1) + ' kachel-' + (S.kachel || 2) + (gedockt ? ' dock' : '') + (S.ruhig ? ' ruhig' : '') + lzk;
   document.body.classList.toggle('lzbody', lz);
+  leistenFarbe(lz ? '#0C1628' : '#1F6E24');
   if (VORSCHAU && !uebungDaten().rolle) return renderVorschauStart();
   const t = einladungToken();
   if (t && !S.user) return renderRegistrierung(t);
