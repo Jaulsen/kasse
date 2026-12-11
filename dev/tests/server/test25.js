@@ -12,7 +12,7 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true);
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '3.0-vorschau', 'Version 3.0');
+ok(call({ aktion: 'ping' }).version === '3.0', 'Version 3.0');
 
 // Gruppen anlegen
 const G1 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Adler' }).gruppe_id,

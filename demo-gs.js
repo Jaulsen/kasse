@@ -9,7 +9,7 @@ window.__GS = (function () {
  * Version 1.x wird beim ersten Aufruf automatisch umgestellt (Märkte › Stände).
  */
 
-const VERSION = '3.0-vorschau';
+const VERSION = '3.0';
 const TZ = 'Europe/Berlin';
 const MAX_DATEI_BYTES = 350000;
 const PUFFER_MIN = 30;
