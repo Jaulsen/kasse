@@ -204,7 +204,7 @@ let ui = {
   msg: null,
   loginMsg: null
 };
-let net = { syncing: false, ok: null };
+let net = { syncing: false, ok: null, langsam: false };
 const OV = {}; // Fenster über der Kasse (Warenkorb, Bezahlen, Info): { titel, body, footer, bind }
 const P = {}; // Seiten: { titel, eltern, body, leiste, bind, open, form }
 
@@ -357,12 +357,13 @@ async function api(params, post) {
       throw new TypeError('offline');
     }
     net.ok = true;
+    net.langsam = false;
     const r = window.DEMO_SERVER.call(p, post);
     uhrPruefen(r, t0);
     return r;
   }
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), post ? 45000 : 25000);
+  const timer = setTimeout(() => ctl.abort(), 60000);
   try {
     let res;
     if (post)
@@ -383,10 +384,12 @@ async function api(params, post) {
       throw new Error('Antwort der Schnittstelle unlesbar');
     }
     net.ok = true;
+    net.langsam = false;
     uhrPruefen(j, t0);
     return j;
   } catch (e) {
-    if (e.name === 'AbortError' || e instanceof TypeError || /HTTP/.test(e.message)) net.ok = false;
+    if (navigator.onLine === false || e instanceof TypeError) net.ok = false;
+    else if (e.name === 'AbortError' || /HTTP/.test(e.message)) net.langsam = true;
     throw e;
   } finally {
     clearTimeout(timer);
@@ -412,10 +415,13 @@ async function call(params, post) {
     if (!r.ok) toast(esc(r.fehler === 'NICHT_ANGEMELDET' ? 'Bitte neu anmelden' : r.fehler));
     return r;
   } catch (e) {
-    toast(net.ok === false ? 'Kein Netz' : esc(e.message));
+    toast(esc(netzFehler(e)));
     return { ok: false };
   }
 }
+/* Kein Netz oder Schnittstelle zu langsam bzw. gestört */
+const netzFehler = e =>
+  net.ok === false ? 'Kein Netz' : e.name === 'AbortError' || /HTTP/.test(e.message) ? 'Schnittstelle antwortet nicht' : e.message;
 /* fn ausführen, sobald alles aus der Warteschlange übertragen ist */
 function nachAbgleich(fn, n = 0) {
   if (!net.syncing && !S.queue.length) return fn();
@@ -535,6 +541,7 @@ function lokal(en) {
   }
 }
 async function sync() {
+  clearTimeout(sync.nochmal);
   if (net.syncing) {
     net.again = true;
     return;
@@ -612,8 +619,13 @@ async function sync() {
     save();
     loadImages();
   } catch (e) {
-    S.letzterFehler = e.name === 'AbortError' ? 'Zeitüberschreitung' : String(e.message || e);
+    S.letzterFehler = e.name === 'AbortError' ? 'Schnittstelle antwortet nicht (Zeitüberschreitung)' : String(e.message || e);
     save();
+    // nach einem Fehler bald erneut versuchen, nicht erst beim nächsten Takt
+    clearTimeout(sync.nochmal);
+    sync.nochmal = setTimeout(() => {
+      if (!document.hidden) sync();
+    }, 10000);
   } finally {
     net.syncing = false;
     softRender(changed || !D);
@@ -813,10 +825,17 @@ const listeLeer = t => `<p class="empty">${esc(t)}</p>`;
 function chipHtml() {
   const n = S.queue.length,
     off = !online();
-  const label = off ? 'Offline' + (n ? ', ' + n + ' wartend' : '') : n ? n + ' werden übertragen' : 'Verbunden, alles übertragen';
+  const langsam = !off && net.langsam;
+  const label = off
+    ? 'Offline' + (n ? ', ' + n + ' wartend' : '')
+    : langsam
+      ? 'Schnittstelle antwortet nicht' + (n ? ', ' + n + ' wartend' : '')
+      : n
+        ? n + ' werden übertragen'
+        : 'Verbunden, alles übertragen';
   if (modern())
-    return `<button class="lznetz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}"><i></i>${off ? 'Offline' : n ? n + ' wartend' : 'Online'}</button>`;
-  return `<button class="netz${off ? ' off' : n ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
+    return `<button class="lznetz${off ? ' off' : n || langsam ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}"><i></i>${off ? 'Offline' : langsam ? 'Langsam' : n ? n + ' wartend' : 'Online'}</button>`;
+  return `<button class="netz${off ? ' off' : n || langsam ? ' wait' : ''}${net.syncing ? ' busy' : ''}" id="chip" data-go="abgleich" aria-label="${label}" title="${label}">${off ? I.netzAus : I.netz}${n ? `<span class="nz num">${n}</span>` : ''}</button>`;
 }
 function paintChip() {
   const c = document.getElementById('chip');

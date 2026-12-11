@@ -10,7 +10,7 @@ async function laden(key, params) {
   try {
     r = await api(params);
   } catch (e) {
-    r = { ok: false, fehler: net.ok === false ? 'Kein Netz' : e.message };
+    r = { ok: false, fehler: netzFehler(e) };
   }
   if (r.ok) L[key] = r;
   else {
