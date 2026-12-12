@@ -60,7 +60,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   ok(['Kasse', 'Personalplan', 'Stände bearbeiten', 'Auswertung', 'Märkte verwalten', 'Rückmeldungen verwalten', 'Einstellungen', 'Personen & Rechte', 'Produkte bearbeiten'].every(x => labels.includes(x)), 'Admin-Menü: ' + labels.join(', '));
   ok(!['Heute am Stand', 'Meine Bons', 'Nachricht an alle', 'Märkte & Stände'].some(x => labels.includes(x)), 'Entfallene Menüpunkte weg');
   await pg.click('.drawer [data-produkte]'); await W(800); await shot('06_produkte');
-  ok(await pg.locator('.banner.svc').count() === 1 && await pg.locator('[data-neuprod]').count() === 1, 'Produkte als eigener Bereich');
+  ok(await pg.locator('.svcseite .phead h1').innerText() === 'Produkte bearbeiten' && await pg.locator('.svcseite [data-back]').count() === 1 && await pg.locator('.svcseite #q').count() === 1 && await pg.locator('[data-neuprod]').count() === 1 && await pg.locator('.banner.svc').count() === 0, 'Produkte bearbeiten: Kopfzeile wie andere Seiten, mit Suche');
   const kat = await pg.locator('.filters .chip').nth(1).innerText();
   await pg.locator('.filters .chip').nth(1).click(); await W();
   await pg.evaluate(() => { const g = document.getElementById('gw'); g.scrollTop = 40; }); await W();
@@ -157,7 +157,10 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   // Organisation: nur „Stand“, ohne Standname und andere Stände
   await pg.evaluate(() => { ui.page = null; home(); }); await W();
   await pg.click('[data-burger]'); await W();
-  ok((await pg.locator('.drawer .dsub').allTextContents()).includes('Stand') && await pg.locator('.drawer [data-stand]').count() === 0, 'Organisation ohne Standname und Standliste');
+  const subs2 = await pg.locator('.drawer .dsub').allTextContents(), stName = await pg.evaluate(() => stand().name);
+  ok(subs2.includes('Stand · ' + stName) && subs2.some(t => t.startsWith('Markt · ')) && await pg.locator('.drawer [data-stand]').count() === 0, 'Organisation: Überschrift mit gewähltem Stand und Markt, ohne Standliste: ' + subs2.join(' | '));
+  ok(await pg.locator('.drawer .dbox.gr').count() === 1 && await pg.locator('.drawer .dbox.bl').count() === 1 && await pg.locator('.drawer .dbox.ge').count() === 1, 'Menü: farbige Kästen Stand, Markt, Märkte');
+  ok(!/angepasst|·/.test(await pg.locator('.drawer .dhead small').innerText()), 'Menükopf nur Name und Rolle');
   await pg.click('[data-burger]'); await W();
   // Stand oben wechseln: im Menüpunkt bleiben
   await pg.evaluate(() => go('checkliste')); await W();

@@ -27,7 +27,6 @@ css26 = r'''
   /* Kasse: Suche, Service */
   .suchzeile { display: flex; gap: 8px; align-items: center; }
   .suchzeile .search { flex: 1; min-width: 0; }
-  .gridwrap.service { background: repeating-linear-gradient(45deg, #FBE9E7 0 14px, #F6D5D1 14px 28px); }
   .gridwrap.service .tile.out { opacity: .55; filter: grayscale(.7); }
   .gridwrap.service .tile .tag { background: #C8463D; }
   .neuprod { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 0 0 10px; border: 2px dashed #C8463D; background: rgba(255,255,255,.85); color: #A0342C; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; }
@@ -298,9 +297,6 @@ css = css + css26 + r'''
   .top .profbtn.auf { background: #fff; color: var(--green); }
   button.dhead { width: 100%; border: 0; background: none; text-align: left; color: inherit; cursor: pointer; }
   .dsub { margin: 8px 8px 2px; font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .banner.svc { background: #C8463D; color: #fff; }
-  .banner.svc span { flex: 1; }
-  .banner.svc button { color: #fff; border-color: rgba(255,255,255,.7); }
   .rechteed { display: flex; flex-direction: column; gap: 10px; }
   .rliste { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--bg); }
   .rliste .check.aus { color: var(--muted); }
@@ -386,6 +382,7 @@ html = f"""<!DOCTYPE html>
 <script src="verwaltung.js"></script>
 <script src="fritteuse.js"></script>
 <script src="modern.js"></script>
+<script src="werkstatt.js"></script>
 </body>
 </html>
 """
@@ -393,7 +390,7 @@ open(A+'/index.html','w').write(html)
 gs=open(A+'/dev/schnittstelle/Code.gs').read()
 open(A+'/demo-gs.js','w').write('/* Code.gs der Schnittstelle, für den Demo-Modus im Browser */\nwindow.__GS = (function () {\n' + gs + '\nreturn { doGet: doGet, doPost: doPost, cache_: cache_ };\n})();\n')
 sw=open(D+'/sw-vorlage.js').read()
-sw=sw.replace("kasse-v1.2","kasse-v3.0").replace("Promise.race([fetch(req),","Promise.race([fetch(eigen ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : req),").replace("['./', 'index.html', 'app.js', 'config.js', 'demo-daten.js',","['./', 'index.html', 'app.js', 'seiten.js', 'verwaltung.js', 'fritteuse.js', 'modern.js', 'config.js', 'demo-daten.js', 'demo-server.js', 'demo-gs.js',")
+sw=sw.replace("kasse-v1.2","kasse-v3.1").replace("Promise.race([fetch(req),","Promise.race([fetch(eigen ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : req),").replace("['./', 'index.html', 'app.js', 'config.js', 'demo-daten.js',","['./', 'index.html', 'app.js', 'seiten.js', 'verwaltung.js', 'fritteuse.js', 'modern.js', 'werkstatt.js', 'config.js', 'demo-daten.js', 'demo-server.js', 'demo-gs.js',")
 # alte Versionen löschen, aber nur die eigenen (Vorschau und App teilen sich den Speicher der Seite)
 sw=sw.replace("keys.filter(k => k !== CACHE)","keys.filter(k => k !== CACHE && k.indexOf(CACHE.replace(/[\\d.]+$/, '')) === 0)")
 open(A+'/sw.js','w').write(sw)
@@ -401,13 +398,13 @@ open(A+'/sw.js','w').write(sw)
 import shutil, json
 N=A+'/neu'
 os.makedirs(N, exist_ok=True)
-for f in ['index.html','app.js','seiten.js','verwaltung.js','fritteuse.js','modern.js','demo-daten.js','demo-server.js','demo-gs.js','logo.png','icon-192.png','icon-512.png']:
+for f in ['index.html','app.js','seiten.js','verwaltung.js','fritteuse.js','modern.js','werkstatt.js','demo-daten.js','demo-server.js','demo-gs.js','logo.png','icon-192.png','icon-512.png']:
     shutil.copy(A+'/'+f, N)
 # Fotos der modernen Oberfläche
 shutil.copytree(A+'/szenen', N+'/szenen', dirs_exist_ok=True)
-open(N+'/config.js','w').write("/* Vorschau 3.0: läuft komplett auf dem Gerät, nichts wird ins Sheet geschrieben */\nwindow.KASSE_CONFIG = { API_URL: '', VORSCHAU: true };\n")
-open(N+'/sw.js','w').write(sw.replace("const CACHE = 'kasse-v3.0'","const CACHE = 'kasse-neu-v3.0'"))
+open(N+'/config.js','w').write("/* Vorschau 3.1: läuft komplett auf dem Gerät, nichts wird ins Sheet geschrieben */\nwindow.KASSE_CONFIG = { API_URL: '', VORSCHAU: true };\n")
+open(N+'/sw.js','w').write(sw.replace("const CACHE = 'kasse-v3.1'","const CACHE = 'kasse-neu-v3.1'"))
 m=json.load(open(A+'/manifest.webmanifest'))
-m['name']='Kasse 3.0 Vorschau'; m['short_name']='Kasse 3.0'
+m['name']='Kasse 3.1 Vorschau'; m['short_name']='Kasse 3.1'
 open(N+'/manifest.webmanifest','w').write(json.dumps(m, ensure_ascii=False, indent=2)+'\n')
 print('ok')

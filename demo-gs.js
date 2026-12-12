@@ -9,7 +9,7 @@ window.__GS = (function () {
  * Version 1.x wird beim ersten Aufruf automatisch umgestellt (Märkte › Stände).
  */
 
-const VERSION = '3.0';
+const VERSION = '3.1';
 const TZ = 'Europe/Berlin';
 const MAX_DATEI_BYTES = 350000;
 const PUFFER_MIN = 30;
@@ -30,7 +30,7 @@ const VORLAGEN = {
     einladen: true,
     vergeben: true,
     auswertung: true,
-    produkte: 'verwalten',
+    produkte: 'vorschlagen',
     stand: 'alle',
     markt: 'neu'
   },
@@ -95,7 +95,8 @@ const TABS = {
     'gruppe_id',
     'geraet_alt',
     'geraet_seit',
-    'rechte'
+    'rechte',
+    'figur'
   ],
   Einladungen: ['token', 'name', 'erstellt_von', 'erstellt_am', 'gueltig_bis', 'eingeloest_von', 'gruppe_id', 'benutzer_id'],
   Schichten: ['schicht_id', 'markt_id', 'stand_id', 'datum', 'ganz', 'von', 'bis', 'benutzer_id', 'platzhalter', 'status', 'erstellt_von'],
@@ -231,6 +232,7 @@ const AKTIONEN = {
   lasttest: lasttest_,
   saison_abschliessen: saisonAbschliessen_,
   benutzer_umbenennen: benutzerUmbenennen_,
+  figur_setzen: figurSetzen_,
   empfaenger: empfaenger_,
   nachricht_bild: nachrichtBild_,
   protokoll: protokollListe_
@@ -832,8 +834,34 @@ function benutzerInfo_(z) {
     status: status_(z),
     aktiv: status_(z) === 'aktiv',
     geraet_id: txt_(z.geraet_id),
-    gruppe_id: txt_(z.gruppe_id)
+    gruppe_id: txt_(z.gruppe_id),
+    figur: figur_(z)
   };
+}
+/* Werkstatt in Mein Bereich (Spalte figur, JSON). Die Kennungen prüft die App anhand des Katalogs. */
+function figur_(z) {
+  try {
+    const f = JSON.parse(txt_(z.figur) || 'null');
+    return f && typeof f === 'object' && !Array.isArray(f) ? f : null;
+  } catch (e) {
+    return null;
+  }
+}
+function figurSetzen_(p) {
+  const admin = auth_(p, 'admin');
+  const f = p.figur;
+  if (f !== null && (typeof f !== 'object' || Array.isArray(f))) throw new Error('Ungültig.');
+  const json = f ? JSON.stringify(f) : '';
+  if (json.length > 2000) throw new Error('Zu groß.');
+  return sperre_(function () {
+    const t = tab_('Benutzer');
+    const z = t.zeilen.filter(function (x) {
+      return txt_(x.benutzer_id) === txt_(p.ziel_id);
+    })[0];
+    if (!z) throw new Error('Person nicht gefunden.');
+    setzen_(t, z, 'figur', json);
+    return { ok: true, figur: f };
+  });
 }
 function pinHash_(id, pin) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, id + ':' + pin, Utilities.Charset.UTF_8)
@@ -1699,7 +1727,8 @@ function eintragName_(en) {
     benutzer_aendern: 'Person',
     checkpunkt_speichern: 'Aufgabe',
     checkpunkt_haken: 'Aufgabe erledigt',
-    verantwortung: 'Verantwortung'
+    verantwortung: 'Verantwortung',
+    figur_setzen: 'Werkstatt'
   };
   return n[d.aktion] || txt_(d.aktion);
 }
@@ -1718,7 +1747,8 @@ const WARTESCHLANGE = [
   'verantwortung',
   'produkt_speichern',
   'stand_speichern',
-  'nachricht_senden'
+  'nachricht_senden',
+  'figur_setzen'
 ];
 function aktionAusfuehren_(d, benutzerId, geraetId) {
   if (WARTESCHLANGE.indexOf(d.aktion) < 0) throw new Error('Aktion nicht erlaubt: ' + d.aktion);
@@ -2068,11 +2098,19 @@ function hinweisListe_(b) {
     ich = txt_(b.benutzer_id),
     admin = admin_(b);
   const standName = {},
-    standMarkt = {};
+    standMarkt = {},
+    marktName = {};
   tab_('Stände').zeilen.forEach(function (s) {
     standName[txt_(s.stand_id)] = txt_(s.name);
     standMarkt[txt_(s.stand_id)] = txt_(s.markt_id);
   });
+  tab_('Märkte').zeilen.forEach(function (m) {
+    marktName[txt_(m.markt_id)] = txt_(m.name);
+  });
+  // Ort eines Stands bzw. Markts als „Stand · Markt“
+  const standOrt = function (sid) {
+    return [standName[sid], marktName[standMarkt[sid]]].filter(String).join(' · ');
+  };
   const eigene = eigeneStaende_(b),
     r = rechte_(b),
     verwalten = r.produkte === 'verwalten';
@@ -2085,9 +2123,12 @@ function hinweisListe_(b) {
       {
         typ: 'bon',
         id: txt_(z.bon_id),
-        titel: euro_(cent_(z.summe)).toFixed(2).replace('.', ',') + ' € · ' + (namen[txt_(z.benutzer_id)] || ''),
+        titel: euro_(cent_(z.summe)).toFixed(2).replace('.', ',') + ' €',
         text: txt_(z.hinweis),
-        stand: standName[txt_(z.stand_id)],
+        von: namen[txt_(z.benutzer_id)] || '',
+        an: 'Verantwortliche des Stands',
+        ort: standOrt(txt_(z.stand_id)),
+        stand_id: txt_(z.stand_id),
         zeit: iso_(z.zeit)
       },
       r.bons && eigene[txt_(z.stand_id)]
@@ -2104,8 +2145,10 @@ function hinweisListe_(b) {
         typ: 'ausverkauft',
         id: txt_(z.stand_id) + '|' + txt_(z.produkt_id),
         titel: produkte[txt_(z.produkt_id)] || txt_(z.produkt_id),
-        text: 'ausverkauft · ' + (namen[txt_(z.geaendert_von)] || ''),
-        stand: standName[txt_(z.stand_id)],
+        text: 'ausverkauft',
+        von: namen[txt_(z.geaendert_von)] || '',
+        an: 'Verantwortliche des Stands',
+        ort: standOrt(txt_(z.stand_id)),
         zeit: iso_(z.geaendert_am)
       },
       eigene[txt_(z.stand_id)]
@@ -2117,7 +2160,9 @@ function hinweisListe_(b) {
         typ: 'produkt',
         id: txt_(z.produkt_id),
         titel: txt_(z.name) + ' · ' + euro_(cent_(z.preis)).toFixed(2).replace('.', ',') + ' €',
-        text: 'Produktvorschlag · ' + txt_(z.kategorie) + ' · ' + (namen[txt_(z.vorgeschlagen_von)] || '')
+        text: 'Produktvorschlag · ' + txt_(z.kategorie),
+        von: namen[txt_(z.vorgeschlagen_von)] || '',
+        an: 'Produkte verwalten'
       });
     if (!txt_(z.offen_am)) return;
     const preis = txt_(z.offen_preis) !== '' ? cent_(z.offen_preis) : null;
@@ -2135,13 +2180,10 @@ function hinweisListe_(b) {
         typ: 'produktaenderung',
         id: txt_(z.produkt_id),
         titel: txt_(z.name),
-        text:
-          'Änderung ' +
-          was +
-          ' · ' +
-          (namen[txt_(z.offen_von)] || '') +
-          (txt_(z.offen_beschreibung) ? ' · „' + txt_(z.offen_beschreibung).slice(0, 80) + '“' : ''),
+        text: 'Änderung ' + was + (txt_(z.offen_beschreibung) ? ' · „' + txt_(z.offen_beschreibung).slice(0, 80) + '“' : ''),
         zeit: iso_(z.offen_am),
+        von: namen[txt_(z.offen_von)] || '',
+        an: preis === null && zust ? namen[zust] || 'Produktverantwortliche' : 'Produkte verwalten',
         bild_alt: txt_(z.bild),
         bild_neu: txt_(z.offen_bild),
         preis: preis,
@@ -2157,9 +2199,11 @@ function hinweisListe_(b) {
       out.push({
         typ: 'rueckmeldung',
         id: txt_(z.rm_id),
-        titel: txt_(z.typ) + ' · ' + (namen[txt_(z.benutzer_id)] || ''),
+        titel: txt_(z.typ),
         text: txt_(z.text),
-        stand: standName[txt_(z.stand_id)],
+        von: namen[txt_(z.benutzer_id)] || '',
+        an: 'Admins',
+        ort: standOrt(txt_(z.stand_id)),
         zeit: iso_(z.zeit)
       });
   });
@@ -2171,12 +2215,25 @@ function hinweisListe_(b) {
     if (an[0] === 'benutzer') eigen = an[1] === ich;
     else if (an[0] === 'stand') eigen = verantwortlich_(b, 'stand', an[1]) || (r.stand === 'alle' && eigene[an[1]]);
     else if (an[0] === 'markt') eigen = verantwortlich_(b, 'markt', an[1]);
+    // Ort: bei Verantwortung steht der Stand bzw. Markt in ref_id („stand:ID“), sonst im Empfänger
+    const ref = txt_(z.art) === 'verantwortung' ? txt_(z.ref_id).split(':') : an;
+    const ort = ref[0] === 'stand' ? standOrt(ref[1]) : ref[0] === 'markt' ? marktName[ref[1]] || '' : '';
     add(
       {
         typ: txt_(z.art) === 'verantwortung' ? 'verantwortung' : 'aenderung',
         id: txt_(z.vorschlag_id),
         titel: d.titel || '',
-        text: (d.text || '') + ' · ' + (namen[txt_(z.von)] || ''),
+        text: d.text || '',
+        von: namen[txt_(z.von)] || '',
+        an:
+          an[0] === 'benutzer'
+            ? namen[an[1]] || ''
+            : an[0] === 'stand'
+              ? 'Verantwortliche des Stands'
+              : an[0] === 'markt'
+                ? 'Verantwortliche des Markts'
+                : '',
+        ort: ort,
         zeit: iso_(z.am)
       },
       eigen
@@ -2231,7 +2288,10 @@ function hinweisAktion_(p) {
         return txt_(x.produkt_id) === txt_(p.id);
       })[0];
       if (!z) throw new Error('Nicht gefunden.');
+      if (txt_(z.aktiv).toUpperCase() !== 'VORSCHLAG') return { ok: true, erledigt: true };
       setzen_(t, z, 'aktiv', ja ? 'JA' : 'NEIN');
+      if (txt_(z.vorgeschlagen_von) && txt_(z.vorgeschlagen_von) !== txt_(b.benutzer_id))
+        nachricht_(txt_(z.vorgeschlagen_von), ja ? 'Produkt übernommen' : 'Produktvorschlag abgelehnt', txt_(z.name), b);
     } else if (p.typ === 'produktaenderung') {
       const t = tab_('Produkte');
       const z = t.zeilen.filter(function (x) {
@@ -2907,7 +2967,33 @@ function produktSpeichern_(p) {
       if (!z && p.neu && /^P[A-Z0-9]{4,16}$/.test(txt_(d.produkt_id))) neuId = txt_(d.produkt_id);
       else if (!z) throw new Error('Produkt nicht gefunden.');
     }
-    if (!marktleitung && !z) throw new Error('Keine Berechtigung für neue Produkte.');
+    // ohne „verwalten“: neues Produkt nur als Vorschlag, erscheint erst nach Freigabe
+    if (!marktleitung && !z) {
+      if (!rechte_(b).produkte) throw new Error('Keine Berechtigung für neue Produkte.');
+      if (!txt_(d.name)) throw new Error('Name fehlt.');
+      if (!txt_(d.kategorie)) throw new Error('Kategorie fehlt.');
+      const nid = neuId || neueId_(t, 'produkt_id', 'P');
+      const nInfo = (Array.isArray(d.info_dateien) ? d.info_dateien : [])
+        .map(txt_)
+        .filter(String)
+        .concat((p.zusatz_namen || []).map(vorabName_).filter(String));
+      anhaengen_(t, [
+        {
+          produkt_id: nid,
+          name: txt_(d.name),
+          kategorie: txt_(d.kategorie),
+          preis: euro_(d.preis),
+          aktiv: 'VORSCHLAG',
+          vorgeschlagen_von: txt_(b.benutzer_id),
+          beschreibung: txt_(d.beschreibung),
+          info_dateien: nInfo.join(';'),
+          bild: p.bild && p.bild.datei ? vorabName_(p.bild.datei) : '',
+          suchbegriffe: txt_(d.suchbegriffe).slice(0, 300),
+          sortierung: 999
+        }
+      ]);
+      return { ok: true, produkt_id: nid, vorschlag: true };
+    }
     const istVerantwortlich = z && txt_(z.verantwortlich_id) === txt_(b.benutzer_id);
     if (!marktleitung && !istVerantwortlich && !rechte_(b).produkte) throw new Error('Keine Berechtigung.');
     const id = z ? txt_(z.produkt_id) : neuId || neueId_(t, 'produkt_id', 'P');
@@ -4006,10 +4092,15 @@ function bonsListe_(p) {
   const namen = namen_(),
     pos = {},
     posL = {};
-  spaltenLesen_(kopf_('Positionen'), ['bon_id', 'zeit', 'stand_id', 'produkt_id', 'produktname', 'menge']).forEach(function (z) {
+  spaltenLesen_(kopf_('Positionen'), ['bon_id', 'zeit', 'stand_id', 'produkt_id', 'produktname', 'menge', 'einzelpreis']).forEach(function (z) {
     if (tag_(z.zeit) !== tag || txt_(z.stand_id) !== txt_(p.stand_id)) return;
     (pos[txt_(z.bon_id)] = pos[txt_(z.bon_id)] || []).push((Number(z.menge) || 0) + '× ' + txt_(z.produktname));
-    (posL[txt_(z.bon_id)] = posL[txt_(z.bon_id)] || []).push({ produkt_id: txt_(z.produkt_id), menge: Number(z.menge) || 0 });
+    (posL[txt_(z.bon_id)] = posL[txt_(z.bon_id)] || []).push({
+      produkt_id: txt_(z.produkt_id),
+      name: txt_(z.produktname),
+      menge: Number(z.menge) || 0,
+      einzel: cent_(z.einzelpreis)
+    });
   });
   return {
     ok: true,

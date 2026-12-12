@@ -20,6 +20,9 @@ const M = neu('Maria', 'Marktleitung'),
   S = neu('Sven', 'Standleitung'),
   S2 = neu('Sara', 'Standleitung'),
   H = neu('Hans');
+// Marktleitung mit angepassten Rechten: Produkte verwalten (ab 3.1 nicht mehr in der Vorlage)
+A(F, { aktion: 'benutzer_aendern', ziel_id: M.benutzer_id, rolle: 'Marktleitung', rechte: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, auswertung: true, produkte: 'verwalten', stand: 'alle', markt: 'neu' } });
+
 ok(
   A(S, { aktion: 'stammdaten' }, false).nachrichten.some(n => n.titel === 'Neue Rechte: Standleitung'),
   'Nachricht bei Rollenänderung'

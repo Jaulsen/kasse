@@ -1,4 +1,4 @@
-/* Weihnachtsmarkt-Kasse · App 3.0 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
+/* Weihnachtsmarkt-Kasse · App 3.1 · Kern: Zustand, Abgleich, Rahmen, Seitenleiste, Kasse */
 'use strict';
 
 const CFG = window.KASSE_CONFIG || {};
@@ -17,7 +17,7 @@ const UEBUNG =
     }
   })();
 const DEMO = !API || UEBUNG;
-const APP_VERSION = VORSCHAU ? '3.0 Vorschau' : '3.0';
+const APP_VERSION = VORSCHAU ? '3.1 Vorschau' : '3.1';
 const GRUPPE = 'Stamm',
   GRUPPEN = 'Stämme';
 const KEY_STATE = UEBUNG ? PRE + 'ueb' : 'wmk-v2',
@@ -57,7 +57,7 @@ const ALLES = { kassieren: true, plan: true, bons: true, nachrichten: true, einl
 const VORLAGEN = {
   Helfer: { kassieren: true },
   Standleitung: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, produkte: 'vorschlagen' },
-  Marktleitung: Object.assign({}, ALLES, { produkte: 'verwalten', stand: 'alle', markt: 'neu' }),
+  Marktleitung: Object.assign({}, ALLES, { produkte: 'vorschlagen', stand: 'alle', markt: 'neu' }),
   Admin: Object.assign({}, ALLES, { admin: true, produkte: 'verwalten', stand: 'alle', markt: 'alle' })
 };
 /* a enthält höchstens die Rechte von b */
@@ -309,10 +309,14 @@ function availOf(sid, pid) {
   const v = ((D && D.verfuegbarkeit) || []).find(x => x.stand_id === sid && x.produkt_id === pid);
   return v ? v.status : 'verfuegbar';
 }
+/* Spende: vorhandenes Produkt „Spende“ mit freiem Betrag, nur über das Herz erreichbar; im Warenkorb unter SPENDE (Betrag in Cent) */
+const SPENDE = '~spende';
+const istSpende = p => !!p && /^\s*spende\s*$/i.test(p.name || '');
+const spendeProd = () => PRODS().find(istSpende) || { produkt_id: 'SPENDE', name: 'Spende', kategorie: 'Spende', preis: 0 };
 function sortimentFor(st) {
   if (!st) return [];
   return PRODS()
-    .filter(p => st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie))
+    .filter(p => !istSpende(p) && (st.kategorien === 'ALLE' || st.kategorien.includes(p.kategorie)))
     .sort((a, b) => kat(a.kategorie).sortierung - kat(b.kategorie).sortierung || a.sortierung - b.sortierung);
 }
 /* Zeiten legt der Markt fest; sie gelten für alle seine Stände */
@@ -324,13 +328,16 @@ function inMarktzeit(st, d = new Date()) {
   return (st ? marktZeiten(st.markt_id) : []).some(z => z.datum === tag && m >= toMin(z.von) - pf && m <= toMin(z.bis) + pf);
 }
 function cartLines() {
-  return Object.entries(S.cart)
-    .filter(([pid, q]) => q > 0 && prod(pid))
+  const l = Object.entries(S.cart)
+    .filter(([pid, q]) => pid !== SPENDE && q > 0 && prod(pid))
     .map(([pid, menge]) => {
       const p = prod(pid);
       const e = preis(p);
       return { p, menge, einzel: e, summe: e * menge };
     });
+  const sp = S.cart[SPENDE];
+  if (sp > 0) l.push({ p: spendeProd(), menge: 1, einzel: sp, summe: sp, spende: true });
+  return l;
 }
 const cartTotal = () => cartLines().reduce((a, l) => a + l.summe, 0);
 const cartCount = () => cartLines().reduce((a, l) => a + l.menge, 0);
@@ -457,6 +464,43 @@ function enqueue(typ, data) {
   enqueue.t = setTimeout(sync, 400);
 }
 const aktion = (name, data) => enqueue('Aktion', Object.assign({ aktion: name }, data));
+/* Was ein Eintrag der Warteschlange betrifft (für „Nicht übernommen“), z. B. „Verantwortung Mandelhütte (WM Test), zweite Person“ */
+function eintragText(q) {
+  if (!q) return '';
+  const d = q.data || {},
+    st = id => {
+      const s = stand(id),
+        m = s && marktVon(s);
+      return s ? s.name + (m ? ' (' + m.name + ')' : '') : '';
+    },
+    mk = id => (MAERKTE().find(m => m.markt_id === id) || {}).name || '';
+  if (q.typ === 'Bon') return 'Bon ' + eur(d.summe) + (st(d.stand_id) ? ' · ' + st(d.stand_id) : '');
+  if (q.typ === 'Storno') return 'Storno';
+  if (q.typ === 'Verfuegbarkeit') return ((prod(d.produkt_id) || {}).name || 'Produkt') + ' · ' + st(d.stand_id);
+  if (q.typ === 'Rueckmeldung') return 'Rückmeldung';
+  const VW = { teilen: 'zweite Person', abgeben: 'abgeben', zuruecktreten: 'zurücktreten', entfernen: 'entfernen' };
+  const n = {
+    verantwortung: () =>
+      'Verantwortung ' +
+      (d.art === 'markt' ? mk(d.ref_id) : st(d.ref_id)) +
+      (VW[d.modus] ? ', ' + VW[d.modus] : '') +
+      (d.ziel_id && personName(d.ziel_id) ? ' (' + personName(d.ziel_id) + ')' : ''),
+    produkt_speichern: () => 'Produkt ' + ((d.produkt || {}).name || ''),
+    stand_speichern: () => 'Stand ' + ((d.stand || {}).name || ''),
+    preis_speichern: () => 'Preis ' + ((prod(d.produkt_id) || {}).name || ''),
+    schicht_speichern: () => 'Schicht',
+    schicht_loeschen: () => 'Schicht löschen',
+    checkpunkt_speichern: () => 'Aufgabe',
+    checkpunkt_haken: () => 'Aufgabe abhaken',
+    checkpunkt_loeschen: () => 'Aufgabe löschen',
+    benutzer_aendern: () => 'Rechte ' + (personName(d.ziel_id) || ''),
+    figur_setzen: () => 'Werkstatt ' + (personName(d.ziel_id) || ''),
+    nachricht_senden: () => 'Nachricht',
+    hinweis_aktion: () => 'Nachricht bestätigen',
+    rueckmeldung_status: () => 'Rückmeldung'
+  }[d.aktion];
+  return n ? n().trim() : '';
+}
 
 /* Wirkung einer Aktion sofort auf die lokalen Daten anwenden */
 function lokal(en) {
@@ -573,8 +617,9 @@ async function sync() {
       (r.fehler || []).forEach(f => {
         done.add(f.id);
         changed = true;
-        S.fehlerlog.push({ zeit: new Date().toISOString(), typ: f.typ, fehler: f.fehler });
-        toast('Nicht gespeichert: ' + esc(f.fehler));
+        const was = eintragText(S.queue.find(q => q.id === f.id));
+        S.fehlerlog.push({ zeit: new Date().toISOString(), typ: f.typ, was, fehler: f.fehler });
+        toast('Nicht gespeichert: ' + esc((was ? was + ': ' : '') + f.fehler));
       });
       // Bestätigtes bis zum nächsten Stammdaten-Abruf behalten, sonst springt die Anzeige kurz zurück
       S.queue
@@ -785,6 +830,7 @@ const I = {
   chat: svg('<path d="M4 5h16v11H9l-5 4z"/>'),
   box: svg('<path d="m3 7 9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 2.2),
+  herz: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
   chart: svg('<path d="M5 20V10M12 20V4M19 20v-7"/>', 2.2),
   pin: svg('<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>'),
   users: svg(
@@ -913,6 +959,7 @@ function render() {
   let main, bindMain;
   if (ui.page) {
     [main, bindMain] = seite(ui.page);
+    render.svc = false;
   } else if (!S.stand_id && !ui.service) {
     [main, bindMain] = seite('staende');
   } else {
@@ -1217,7 +1264,7 @@ function toast(msg) {
 function eintrag(name, ic, text, badge) {
   return `<button class="ditem${ui.page === name || (!ui.page && name === 'kasse') ? ' aktiv' : ''}" data-dgo="${name}"><span class="ic">${ic}</span><span>${esc(text)}</span>${badge ? `<span class="dbadge">${badge}</span>` : ''}</button>`;
 }
-/* Seitenleiste nach Inhalten: Kasse · Organisation (Stand, Markt, Verein) · Personen & Rechte · Produkte.
+/* Seitenleiste nach Inhalten: Kasse · Organisation (Stand, Markt, Märkte) · Personen & Rechte · Produkte.
    Was nur einen selbst betrifft, liegt im Profil (Name oben). Jeder Bereich erscheint nur mit den passenden Rechten. */
 function gruppen() {
   const r = R(),
@@ -1249,7 +1296,7 @@ function gruppen() {
       teile: [
         { titel: 'Stand', items: stand },
         { titel: 'Markt', items: markt },
-        { titel: 'Verein', items: verein }
+        { titel: 'Märkte', items: verein }
       ].filter(t => t.items.length)
     },
     { items: [(kann('vergeben') || kann('einladen') || r.admin) && ['personen', I.users, 'Personen & Rechte']].filter(Boolean) },
@@ -1263,13 +1310,22 @@ function eintragX(i) {
 }
 const rolleText = () => role() + (S.user && S.user.angepasst ? ' · angepasst' : '');
 function drawerInhalt() {
-  return `<button class="dhead" data-dgo="profil"><b>${esc(S.user.name)}</b><small>${esc(rolleText())}${S.user.gruppe_id && gruppeName(S.user.gruppe_id) ? ' · ' + esc(gruppeName(S.user.gruppe_id)) : ''}</small></button>
+  // Bereiche als getönte Kästen, Überschrift mit dem gerade Gewählten
+  const st = stand(),
+    wahl = { Stand: st && st.name, Markt: (marktVon(st) || {}).name, Märkte: S.user.gruppe_id && gruppeName(S.user.gruppe_id) },
+    farbe = { Stand: 'gr', Markt: 'bl', Märkte: 'ge' };
+  return `<button class="dhead" data-dgo="profil"><b>${esc(S.user.name)}</b><small>${esc(role())}</small></button>
     <div class="dbody">
       ${gruppen()
-        .map(g =>
+        .map((g, n, l) =>
           g.teile
-            ? `<h4>${esc(g.titel)}</h4>${g.teile.map(t => `<div class="dsub">${esc(t.titel)}</div><div class="dsec">${t.items.map(eintragX).join('')}</div>`).join('')}`
-            : `<div class="dsec">${g.items.map(eintragX).join('')}</div>`
+            ? `<h4>${esc(g.titel)}</h4>${g.teile
+                .map(
+                  t =>
+                    `<div class="dbox ${farbe[t.titel] || ''}"><div class="dsub"><b>${esc(t.titel)}</b>${wahl[t.titel] ? ' · ' + esc(wahl[t.titel]) : ''}</div><div class="dsec">${t.items.map(eintragX).join('')}</div></div>`
+                )
+                .join('')}`
+            : `<div class="dsec${n && l[n - 1].teile ? ' strich' : ''}">${g.items.map(eintragX).join('')}</div>`
         )
         .join('')}
     <div class="dfoot">
@@ -1410,7 +1466,7 @@ function uebungBeenden(neu) {
 function uebungBand() {
   if (!UEBUNG) return '';
   return VORSCHAU
-    ? `<div class="banner uebung"><span>Vorschau 3.0 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
+    ? `<div class="banner uebung"><span>Vorschau 3.1 · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Rolle</button></div>`
     : `<div class="banner uebung"><span>Übung · nichts wird gespeichert</span><button data-ueneu>Neu starten</button><button data-uende>Beenden</button></div>`;
 }
 function bindUebungBand(root) {
@@ -1422,7 +1478,7 @@ function bindUebungBand(root) {
 /* Vorschau: Rolle wählen; echte Produkte, wenn die App auf diesem Gerät schon benutzt wurde, sonst Beispieldaten */
 function renderVorschauStart() {
   app.innerHTML = `<div class="screen"><div class="start login">${loginKopf()}
-    <p class="info-msg">Vorschau 3.0 · nichts wird gespeichert</p>
+    <p class="info-msg">Vorschau 3.1 · nichts wird gespeichert</p>
     ${ROLLEN.map(r => `<button class="btn wide ghost" data-vr="${r}">${r}</button>`).join('')}</div></div>`;
   app.querySelectorAll('[data-vr]').forEach(b => b.addEventListener('click', () => vorschauStarten(b.dataset.vr)));
 }
@@ -1479,7 +1535,7 @@ function tourSchritte() {
         [
           'Kasse',
           (r.plan || r.bons || r.stand || r.markt) && 'Stand und Markt',
-          (r.admin || darfMaerkte()) && 'Verein',
+          (r.admin || darfMaerkte()) && 'Märkte',
           (r.vergeben || r.einladen) && 'Personen & Rechte',
           r.produkte && 'Produkte bearbeiten'
         ]
@@ -1898,6 +1954,7 @@ function fussHtml() {
       <small>${payout ? 'Auszahlung · ' : ''}${count} Artikel</small>
       <b class="num">${payout ? '↑ ' + eur(-total) : eur(total)}</b>
     </button>
+    <button class="btn ghost herzbtn${S.cart[SPENDE] ? ' an' : ''}" data-spende aria-label="Spende">${I.herz}</button>
     <button class="btn${payout && !modus ? ' payout' : ''}" data-pay ${count ? '' : 'disabled'}>${modus ? 'Speichern' : payout ? 'Auszahlen' : 'Kassieren'}</button>
   </div>`;
 }
@@ -1906,6 +1963,10 @@ function bindFuss(root) {
   if (!c) return;
   c.addEventListener('click', () => go('cart'));
   root.querySelector('[data-pay]').addEventListener('click', () => (S.nachtrag || S.korrektur ? saveBon() : go('pay')));
+  root.querySelector('[data-spende]').addEventListener('click', () => {
+    ui.spZurueck = null;
+    go('spende');
+  });
   const k = root.querySelector('[data-korr]');
   if (k)
     k.addEventListener('click', () => {
@@ -2072,10 +2133,11 @@ function kasse() {
   if (!items.length) grid = listeLeer(q ? 'Nichts gefunden' : 'Keine Produkte');
   const ansehen = !ui.service && !S.nachtrag && !darfKassieren();
   const ausserhalb = !S.nachtrag && !S.korrektur && !ui.service && !ansehen && !inMarktzeit(st);
-  // Suche erst bei vielen Produkten
-  const mitSuche = !!q || sortiment.length >= 20;
+  // Suche erst bei vielen Produkten, beim Bearbeiten immer
+  const mitSuche = !!q || !!ui.service || sortiment.length >= 20;
+  const svcTitel = ui.service === 'meine' ? 'Meine Produkte' : 'Produkte bearbeiten';
   const html = `
-  ${ui.service ? `<div class="banner svc"><span>${ui.service === 'meine' ? 'Meine Produkte' : 'Produkte'}</span><button data-endsvc>Schließen</button></div>` : ''}
+  ${ui.service ? `<section class="page svcseite${render.svc ? '' : ' rein'}" aria-label="${svcTitel}"><div class="phead"><button class="pback" data-back data-endsvc aria-label="Zurück">${I.back}</button><h1>${svcTitel}</h1></div>` : ''}
   ${S.nachtrag ? `<div class="banner"><span>Nachtrag · ${fmtTime(S.nachtrag.zeit)}</span><button data-endnt>Beenden</button></div>` : ''}
   ${S.korrektur ? `<div class="banner korr"><span>Korrektur · Bon ${eur(S.korrektur.summe)} von ${fmtClock(S.korrektur.zeit)}</span><button data-endkorr>Abbrechen</button></div>` : ''}
   ${ansehen ? '<div class="banner">Nur ansehen</div>' : ausserhalb ? '<div class="banner">Außerhalb der Marktzeit</div>' : ''}
@@ -2083,8 +2145,9 @@ function kasse() {
     ${mitSuche ? `<div class="suchzeile">${suchfeld('q', ui.q, 'Produkt suchen')}</div>` : ''}
     <div class="chips" role="toolbar" aria-label="Kategorien">${['Alle', ...cats].map(c => `<button class="chip" data-k="${esc(c)}" aria-pressed="${!q && ui.kat === c}">${esc(c)}</button>`).join('')}</div>
   </div>
-  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service === 'alle' && R().produkte === 'verwalten' ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
-  <div class="kfuss" id="kf">${fussHtml()}</div>`;
+  <div class="gridwrap${ui.service ? ' service' : ''}" id="gw">${ui.service === 'alle' && R().produkte ? `<button class="neuprod" data-neuprod>${I.plus}<span>Neues Produkt</span></button>` : ''}<div class="grid">${grid}</div></div>
+  ${ui.service ? '</section>' : `<div class="kfuss" id="kf">${fussHtml()}</div>`}`;
+  render.svc = !!ui.service;
   return [
     html,
     root => {
@@ -2167,8 +2230,11 @@ function change(pid, d) {
 
 function linesHtml() {
   return `<div class="lines">${cartLines()
-    .map(
-      l => `<div class="line">
+    .map(l =>
+      l.spende
+        ? `<div class="line spende"><div class="n"><b>${I.herz}Spende</b></div><div></div><div class="ls num">${eur(l.summe)}</div>
+    <button class="del" data-del="${SPENDE}" aria-label="Spende entfernen">${I.trash}</button></div>`
+        : `<div class="line">
     <div class="n"><b>${esc(l.p.name)}</b><small class="num">${l.menge} × ${eur(l.einzel)}</small></div>
     <div class="step"><button data-dec="${esc(l.p.produkt_id)}" aria-label="weniger">−</button><span class="num">${l.menge}</span><button data-inc="${esc(l.p.produkt_id)}" aria-label="mehr">+</button></div>
     <div class="ls num${l.summe < 0 ? ' neg' : ''}">${eur(l.summe)}</div>
@@ -2243,10 +2309,21 @@ function rechnungHtml() {
   const rest = g - total;
   return `<div class="rechnung voll"><div class="rz"><small>Gegeben</small><b class="num">${eur(g)}</b></div><span class="op">−</span>
     <div class="rz"><small>Zu zahlen</small><b class="num">${eur(total)}</b></div><span class="op">=</span>
-    <div class="rz ${rest < 0 ? 'fehlt' : 'zurueck'}"><small>${rest < 0 ? 'Es fehlt' : 'Rückgeld'}</small><b class="num">${eur(Math.abs(rest))}</b></div></div>`;
+    ${
+      rest > 0
+        ? `<button class="rz zurueck mitherz${ui.spWahl ? ' an' : ''}" data-sprest aria-label="Rückgeld ${eur(rest)}, als Spende"><small>Rückgeld ${I.herz}</small><b class="num">${eur(rest)}</b></button>`
+        : `<div class="rz ${rest < 0 ? 'fehlt' : 'zurueck'}"><small>${rest < 0 ? 'Es fehlt' : 'Rückgeld'}</small><b class="num">${eur(Math.abs(rest))}</b></div>`
+    }</div>${
+      ui.spWahl && rest > 0
+        ? `<div class="spwahl"><button class="btn sm" data-sp="rest">${I.herz}Rest ${eur(rest)}</button><button class="btn ghost sm" data-sp="betrag">Betrag</button></div>`
+        : ''
+    }`;
 }
 OV.pay = {
   open: () => {
+    ui.spWahl = false;
+    // zurück aus „Spende: Betrag“: gegebenes Geld bleibt
+    if (ui.payBehalten) return (ui.payBehalten = false);
     ui.payGiven = null;
     ui.payParts = [];
     ui.payInput = '';
@@ -2316,6 +2393,64 @@ OV.pay = {
       render();
     });
     x('save', saveBon);
+    const sr = root.querySelector('[data-sprest]');
+    if (sr)
+      sr.addEventListener('click', () => {
+        ui.spWahl = !ui.spWahl;
+        render();
+      });
+    root.querySelectorAll('[data-sp]').forEach(b =>
+      b.addEventListener('click', () => {
+        const rest = ui.payGiven - cartTotal();
+        if (b.dataset.sp === 'rest') {
+          S.cart[SPENDE] = (S.cart[SPENDE] || 0) + rest;
+          ui.spWahl = false;
+          return render();
+        }
+        ui.spZurueck = 'pay';
+        ui.spMax = rest;
+        go('spende');
+      })
+    );
+  }
+};
+/* Spende mit freiem Betrag (Herz neben „Kassieren“ oder Teil des Rückgelds) */
+OV.spende = {
+  open: () => {
+    ui.spInput = '';
+  },
+  titel: () => 'Spende',
+  body: () => {
+    const max = ui.spZurueck === 'pay' ? ui.spMax : 0;
+    const werte = [50, 100, 200, 500, 1000, 2000].filter(c => !max || c < max);
+    return `${max ? `<p class="muted">Rückgeld ${eur(max)}</p>` : S.cart[SPENDE] ? `<p class="muted">Bisher ${eur(S.cart[SPENDE])}</p>` : ''}
+      <div class="cash">${werte.map(c => `<button data-spb="${c}">${scheinText(c / 100)}</button>`).join('')}</div>
+      <div class="givenrow"><input id="sp-in" inputmode="decimal" placeholder="Betrag" aria-label="Spendenbetrag" value="${esc(ui.spInput)}"></div>`;
+  },
+  footer: () => `<button class="btn ghost" data-x="spzu">Zurück</button><button class="btn" style="flex:1" data-x="spok">Hinzufügen</button>`,
+  bind: root => {
+    const fertig = c => {
+      if (!(c > 0)) return toast('Betrag prüfen');
+      S.cart[SPENDE] = (S.cart[SPENDE] || 0) + c;
+      zurueck();
+    };
+    const zurueck = () => {
+      if (ui.spZurueck === 'pay') {
+        ui.payBehalten = true;
+        ui.spZurueck = null;
+        return go('pay');
+      }
+      ui.overlay = null;
+      render();
+    };
+    root.querySelectorAll('[data-spb]').forEach(b => b.addEventListener('click', () => fertig(+b.dataset.spb)));
+    const i = root.querySelector('#sp-in');
+    i.addEventListener('input', () => (ui.spInput = i.value));
+    i.addEventListener('keydown', e => {
+      if (e.key === 'Enter') fertig(Math.round(parseFloat(i.value.replace(',', '.')) * 100));
+    });
+    root.querySelector('[data-x="spok"]').addEventListener('click', () => fertig(Math.round(parseFloat((i.value || '').replace(',', '.')) * 100)));
+    root.querySelector('[data-x="spzu"]').addEventListener('click', zurueck);
   }
 };
 
@@ -2384,7 +2519,10 @@ function saveBon() {
 function korrekturStarten(b, zurueck) {
   S.cart = {};
   (b.pos || b.positionen || []).forEach(p => {
-    if (prod(p.produkt_id)) S.cart[p.produkt_id] = (S.cart[p.produkt_id] || 0) + p.menge;
+    const e = p.einzel != null ? p.einzel : p.einzelpreis;
+    if (istSpende({ name: p.name || p.produktname }) || (istSpende(prod(p.produkt_id)) && e != null))
+      S.cart[SPENDE] = (S.cart[SPENDE] || 0) + (e || 0) * (p.menge || 1);
+    else if (prod(p.produkt_id)) S.cart[p.produkt_id] = (S.cart[p.produkt_id] || 0) + p.menge;
   });
   S.korrektur = { bon_id: b.bon_id, zeit: b.zeit, stand_id: b.stand_id || S.stand_id, summe: b.summe, zurueck: zurueck || null };
   S.nachtrag = null;

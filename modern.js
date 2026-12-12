@@ -2,7 +2,7 @@
    Im Bild wischen wechselt die Ebene, die Trennleiste darunter öffnet das große Menü. Funktionen wie in der klassischen Oberfläche. */
 const modern = () => S.ui === 'modern';
 const LZ = ['', 'lz_stand', 'lz_markt', 'lz_verein', 'lz_ich'];
-const LZ_NAME = ['Kasse', 'Stand', 'Markt', 'Verein', 'Mein Bereich'];
+const LZ_NAME = ['Kasse', 'Stand', 'Markt', 'Übersicht', 'Mein Bereich'];
 /* Unterseiten: zu welcher Ebene sie gehören (Kopf und Zurück) */
 const LZ_SEITE = {
   staende: 0,
@@ -70,7 +70,7 @@ const LZ_FUNKEN = {
 /* Antippbare Gegenstände im Bild: Kachel-Schlüssel, Tippfläche (x, y, Breite, Höhe in % des Bildes), Gold-Kontur (Bild), Lage der Beschriftung in der Tippfläche (%, sonst unten mittig) */
 const LZ_OBJ = {
   stand: [
-    ['standbons', [7.86, 44.94, 40, 16.55], 'stand_kasse'],
+    ['~kassieren', [7.86, 44.94, 40, 16.55], 'stand_kasse'],
     ['standedit', [49.06, 39.34, 48.03, 21.45], 'stand_produkte'],
     ['schichten', [66.84, 76.3, 27.95, 14.93], 'stand_kalender'],
     ['checkliste', [9.83, 70.5, 29.57, 16.9], 'stand_checkliste']
@@ -107,7 +107,7 @@ const LZ_MA = {
   hud_skala: [96.32, 31.79, 2.56, 15.4]
 };
 /* HUD in Mein Bereich: Rahmen (x, y, Breite in % des Vollbilds) */
-const LZ_HUD = { m1: [37.6, 30.4, 35], m2: [1.7, 23.1, 35] };
+const LZ_HUD = { m1: [37.6, 30.4, 35], m2: [4, 23.1, 35] };
 const LZ_FX = [
   ['schnee', 'Schnee'],
   ['funkeln', 'Funkeln'],
@@ -190,7 +190,11 @@ function lzKacheln(i) {
       .filter(x => x[0] === k);
   if (i === 1) return teil('Stand').concat([['schichten', I.cal, 'Meine Schichten']]);
   if (i === 2) return teil('Markt');
-  if (i === 3) return teil('Verein').concat(extra('personen'), extra('~produkte'));
+  // Übersicht: Märkte bearbeiten und anlegen direkt im Bild, die Kachel zeigt nur noch das Archiv
+  if (i === 3)
+    return teil('Märkte')
+      .map(x => (x[0] === 'maerkte' ? ['~archiv', x[1], 'Archiv'] : x))
+      .concat(extra('personen'), extra('~produkte'));
   if (i === 4) {
     const n = meineAufgaben().length;
     return [
@@ -320,8 +324,15 @@ function lzTitel(i) {
     m = MAERKTE().find(x => x.markt_id === lzMarkt());
   if (i === 0) return st ? [st.name, (marktVon(st) || {}).name || ''] : ['Stand wählen', ''];
   if (i === 1) return st && st.markt_id === lzMarkt() ? [st.name, m ? m.name : ''] : ['Stand', m ? m.name : ''];
-  if (i === 2) return [m ? m.name : 'Markt', 'Markt'];
-  return ['Verein', gruppeName(S.user.gruppe_id)];
+  if (i === 2) return [m ? m.name : 'Markt', 'Marktseite'];
+  return ['Übersicht', gruppeName(S.user.gruppe_id)];
+}
+const lzStift = x => `<button class="lzstift" data-lzmed="${esc(x.id)}" aria-label="${esc(x.n)} bearbeiten">${I.edit}</button>`;
+/* Stift: Markt bearbeiten, zurück in die Übersicht */
+async function lzMarktBearbeiten(mid) {
+  if (!(L.struktur && L.struktur.ok)) await strukturLaden();
+  const m = ((L.struktur && L.struktur.maerkte) || []).find(x => x.markt_id === mid);
+  if (m) verlassen(() => marktBearbeiten(m, LZ[3]));
 }
 function lzOben(i) {
   const n = hinweisZahl();
@@ -333,6 +344,7 @@ function lzOben(i) {
     <span class="lzpunkte">${lzEbenen()
       .map(k => `<button data-lze="${k}" aria-label="${LZ_NAME[k]}"${k === i ? ' aria-current="true"' : ''}><span></span></button>`)
       .join('')}</span>
+    ${i === 3 && R().markt && !lzUnterseite() ? `<button class="lzplus" data-lzplus aria-label="Neuer Markt">${I.plus}</button>` : ''}
   </div>`;
 }
 
@@ -356,7 +368,11 @@ function lzOrteHtml(i) {
   return lzImBild(i, a)
     .map(x => {
       const [ox, oy, u] = o[x.k];
-      return `<button class="lzort${u ? ' u' : ''}${x.matt ? ' matt' : ''}" style="left:${ox * 100}%;top:${oy * 100}%" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><i></i><b>${esc(x.n)}</b></button>`;
+      const ort = `<button class="lzort${u ? ' u' : ''}${x.matt ? ' matt' : ''}" style="left:${ox * 100}%;top:${oy * 100}%" data-lz${a.art}="${esc(x.id)}" aria-pressed="${x.id === a.sel}"><i></i><b>${esc(x.n)}</b></button>`;
+      // Übersicht: Stift daneben, wenn man den Markt bearbeiten darf
+      return a.art === 'mk' && darfMarkt(x.id)
+        ? `<span class="lzortpaar${u ? ' u' : ''}" style="left:${ox * 100}%;top:${oy * 100}%">${ort.replace(/ style="[^"]*"/, '')}${lzStift(x)}</span>`
+        : ort;
     })
     .join('');
 }
@@ -418,10 +434,33 @@ const lzSchild = (k, inhalt) => {
   const [x, y, w] = LZ_HUD[k];
   return `<div class="lzsch ${k}" style="left:${x}%;top:${y}%;width:max(${w}%, 140px)">${inhalt}</div>`;
 };
+/* Schilder in Mein Bereich bleiben am Dorf, aber immer ganz sichtbar (Bildausschnitt und Drift verschieben sie) */
+function lzSchilderHalten(kopf) {
+  const l = [...kopf.querySelectorAll('.lzsch.m1, .lzsch.m2')];
+  const schritt = () => {
+    if (!kopf.isConnected) return;
+    const k = kopf.getBoundingClientRect();
+    l.forEach(el => {
+      const r = el.getBoundingClientRect(),
+        f = r.width / (el.offsetWidth || 1) || 1,
+        alt = parseFloat(el.dataset.dx || 0);
+      // Lage ohne Verschiebung, dann so weit schieben wie nötig
+      const li = r.left - alt * f,
+        re = r.right - alt * f;
+      const d = li < k.left + 8 ? k.left + 8 - li : re > k.right - 8 ? k.right - 8 - re : 0;
+      const dx = d / f;
+      if (Math.abs(dx - alt) < 0.5) return;
+      el.dataset.dx = dx;
+      el.style.translate = dx.toFixed(1) + 'px 0';
+    });
+    if (lzBewegt() && !lzAus('drift')) requestAnimationFrame(schritt);
+  };
+  requestAnimationFrame(schritt);
+}
 /* Info-Feld „Ich“: fest oben rechts im Kopf, nicht am Bild */
 function lzIchHtml(verdeckt) {
   const a = meineAufgaben().length;
-  return `<div class="lzhud lzhudfix"${verdeckt} aria-hidden="true"><div class="lzsch ich"><b class="lzich">${esc(S.user.name)}</b><div class="lzzeilen"><small>Rolle</small><b>${esc(
+  return `<div class="lzhud lzhudfix"${verdeckt} aria-hidden="true"><div class="lzsch ich"><small class="lzbereich">Mein Bereich</small><b class="lzich">${esc(S.user.name)}</b><div class="lzzeilen"><small>Rolle</small><b>${esc(
     rolleText()
   )}</b><small>Aufgaben</small><b>${a ? lzZahl(a) : 'keine'}</b></div></div></div>`;
 }
@@ -445,6 +484,7 @@ function lzObjHtml(i) {
   const f = LZ_FOTO[i],
     ok = {};
   lzKacheln(i).forEach(x => (ok[x[0]] = x[2]));
+  if (i === 1) ok['~kassieren'] = 'Kassieren';
   const ohne = i === 1 && !(stand() && stand().markt_id === lzMarkt());
   return (LZ_OBJ[f] || [])
     .filter(o => ok[o[0]] && (!ohne || o[0] === 'schichten'))
@@ -711,6 +751,16 @@ function lzKopf() {
   app.classList.toggle('lzklein', !!ui.lzKlein && !unter);
   if (unter || ui.lzE !== i) ui.lzWahl = false;
   ui.lzE = i;
+  /* Mein Bereich als Werkstatt (freigeschaltet): eigener Kopf mit Hinfahrt aus der Ebene, aus der man kommt */
+  if (i === 4 && !unter && wsAn() && wsKatalog()) {
+    const von = ui.lzAlt;
+    ui.lzDir = ui.lzAlt = ui.lzH = null;
+    lzPlan.k = null;
+    lzPlan.hud = false;
+    app.classList.remove('lzunter', 'lzrueck', 'lzgezogen', 'lzzugbild');
+    ui.lzRueck = ui.lzGezogen = false;
+    return wsKopfHtml(von, lzOben(4));
+  }
   const ein = ui.lzDir ? ' von' + ui.lzDir : '';
   const kette = !unter && ui.lzAlt != null && ui.lzAlt !== i && lzBewegt() ? lzKette(ui.lzAlt, i) : [i];
   lzPlan.k = kette.length > 1 ? { kette, h: ui.lzH } : null;
@@ -735,13 +785,18 @@ function lzKopf() {
   ui.lzRueck = ui.lzGezogen = false;
   /* Unterseite: Glaskarten über dem unscharfen Bild der Ebene */
   if (unter)
-    return `<div class="lzhinter" aria-hidden="true"><img src="${lzFotoUrl(LZ_FOTO[i])}" alt="" style="object-position:${LZ_FOKUS[LZ_FOTO[i]].map(v => v * 100 + '%').join(' ')}"></div><header class="lzkopf schmal e${i}" data-lzkopf>${lzOben(i)}</header>`;
+    return `<div class="lzhinter" aria-hidden="true"><img src="${i === 4 && wsAn() && wsKatalog() ? wsBild(wsKatalog().szene.innen) : lzFotoUrl(LZ_FOTO[i])}" alt="" style="object-position:${LZ_FOKUS[LZ_FOTO[i]].map(v => v * 100 + '%').join(' ')}"></div><header class="lzkopf schmal e${i}" data-lzkopf>${lzOben(i)}</header>`;
   const a = lzAuswahl(i),
     rest = a ? a.l.filter(x => !lzImBild(i, a).some(y => y.id === x.id)) : [],
     n = rest.length;
   const voll = i > 0,
     titel = i === 4 ? '' : `<div class="lztitel${ein}"><b>${esc(lzTitel(i)[0])}</b><small>${esc(lzTitel(i)[1])}</small></div>`;
-  const unten = i >= 3 ? `<div class="lzvollunten${kette.length > 1 ? ' warten' : ein}">${lzKachelHtml(i)}${i === 4 ? lzFuss() : ''}</div>` : '';
+  const unten =
+    i >= 3
+      ? `<div class="lzvollunten${kette.length > 1 ? ' warten' : ein}">${lzKachelHtml(i)}${i === 4 ? lzFuss() : ''}</div>`
+      : i === 1
+        ? lzBonsKachel().replace('class="lzbons"', `class="lzbons${kette.length > 1 ? ' warten' : ein}"`)
+        : '';
   return `<header class="lzkopf${voll ? ' voll' : ''} e${i}" data-lzkopf>
     ${szene}${ichFeld}
     ${lzOben(i)}
@@ -761,9 +816,20 @@ function lzKachelHtml(i) {
     )
     .join('')}</div>`;
 }
+/* Stand: Bons verwalten als Glaskachel unten (neben der Laterne), mit Zahl offener Bon-Hinweise */
+function lzBonsKachel() {
+  if (!(stand() && stand().markt_id === lzMarkt() && lzKacheln(1).some(x => x[0] === 'standbons'))) return '';
+  const n = (D.hinweise || []).filter(h => h.typ === 'bon' && !h.fremd && h.stand_id === S.stand_id).length;
+  return `<div class="lzbons"><button class="lzkachel" data-lzk="standbons"><span class="ic">${I.receipt}</span><span class="t">Bons verwalten</span>${n ? `<span class="dbadge">${n}</span>` : ''}</button></div>`;
+}
 function lzKachelKlick(k, e) {
+  if (k === '~kassieren') return lzZu(0);
   if (k === '~produkte') return produkteOeffnen('alle');
   if (k === '~meine') return produkteOeffnen('meine');
+  if (k === '~archiv') {
+    ui.lzQ = { seite: 'maerkte', e: 3 };
+    return go('maerkte', 'archiv');
+  }
   if (k === '~logout') {
     if (!confirmLogout()) return;
     return VORSCHAU ? uebungBeenden(false) : logout();
@@ -786,7 +852,7 @@ function lzWahlHtml(a) {
   return `<div class="lzwahl" data-lzwahl><div class="lzwliste">${a.l
     .map(
       x =>
-        `<button class="lzwzeile${x.id === a.sel ? ' an' : ''}${x.matt ? ' matt' : ''}" data-lz${a.art}="${esc(x.id)}">${a.art === 'st' ? I.pin : I.cal}<b>${esc(x.n)}</b></button>`
+        `<div class="lzwreihe"><button class="lzwzeile${x.id === a.sel ? ' an' : ''}${x.matt ? ' matt' : ''}" data-lz${a.art}="${esc(x.id)}">${a.art === 'st' ? I.pin : I.cal}<b>${esc(x.n)}</b></button>${a.art === 'mk' && darfMarkt(x.id) ? lzStift(x) : ''}</div>`
     )
     .join('')}</div></div>`;
 }
@@ -932,6 +998,7 @@ function lzScrolltQuer(t, bis) {
 }
 /* Fotos einmal laden und dekodiert halten, damit das Neuzeichnen nicht flackert */
 function lzVorladen() {
+  if (wsAn()) wsVorladen();
   if (lzVorladen.l) return;
   const essen = STAENDE().some(x => lzEssen(x.stand_id)) ? ['szenen/stand_essen.webp', 'szenen/stand_essen_produkte.webp'] : [];
   lzVorladen.l = ['kasse', 'stand', 'markt', 'verein', ...Object.keys(LZ_MA).filter(k => /^(stand|markt)_/.test(k))]
@@ -980,6 +1047,12 @@ function lzBind(root) {
       lzFahrt(kopf, p.kette, 'k');
     }
     if (lzPlan.hud) lzHudZeichnen(kopf);
+    wsBind(kopf);
+    if (ui.wsWolkenWeg) {
+      ui.wsWolkenWeg = false;
+      wsWolkenAb(kopf);
+    }
+    if (kopf.querySelector('.lzsch.m1, .lzsch.m2')) lzSchilderHalten(kopf);
   }
   /* Arbeitsfläche: erst geht das Bild weg, dann scrollen die Produkte; ganz oben weiter herunterziehen holt das Bild zurück */
   const sc = root.querySelector('#gw') || root.querySelector('#pb');
@@ -1065,6 +1138,14 @@ function lzBind(root) {
       lzMarktWahl(b.dataset.lzmk);
     })
   );
+  root.querySelectorAll('[data-lzmed]').forEach(b =>
+    b.addEventListener('click', () => {
+      ui.lzWahl = false;
+      lzMarktBearbeiten(b.dataset.lzmed);
+    })
+  );
+  const plus = root.querySelector('[data-lzplus]');
+  if (plus) plus.addEventListener('click', () => go('marktneu', LZ[3]));
   const mehr = root.querySelector('[data-lzmehr]');
   if (mehr)
     mehr.addEventListener('click', () => {

@@ -422,6 +422,12 @@ const darfSchreiben = () => {
   const z = schreibZiele();
   return z === null || z.length > 0;
 };
+/* Absender (bei fremden Hinweisen mit Empfänger) und Ort, z. B. „Mara → Sina · Mandelhütte · WM Test“ */
+function hinweisHerkunft(h) {
+  const wer = h.von && h.fremd && h.an ? h.von + ' → ' + h.an : h.von || (h.fremd ? h.an : '');
+  const z = [wer, h.ort || h.stand].filter(Boolean).join(' · ');
+  return z ? `<span class="muted klein">${esc(z)}</span>` : '';
+}
 P.hinweise = {
   titel: 'Nachrichten',
   open: () => {
@@ -442,7 +448,7 @@ P.hinweise = {
       return `<div class="leer-ok">${I.check}<p>Alles erledigt</p></div>${alt.length ? `<button class="mini-btn" style="align-self:center" data-gel>Gelesene (${alt.length})</button>` : ''}`;
     const karte = h => `<div class="card">
       <div class="hd"><b>${esc(h.titel)}</b>${h.zeit ? `<span class="muted">${fmtTime(h.zeit)}</span>` : ''}</div>
-      <span class="muted vorz">${esc(h.text)}${h.stand ? ' · ' + esc(h.stand) : ''}</span>
+      ${h.text ? `<span class="muted vorz">${esc(h.text)}</span>` : ''}${hinweisHerkunft(h)}
       <div class="acts"><button class="btn sm" data-h="${D.hinweise.indexOf(h)}" data-a="ja">${HINWEIS_KNOEPFE[h.typ][0]}</button><button class="btn ghost sm" data-h="${D.hinweise.indexOf(h)}" data-a="nein">${HINWEIS_KNOEPFE[h.typ][1]}</button></div>
       ${h.typ === 'produktaenderung' && (h.bild_neu || (h.preis !== null && h.preis !== undefined)) ? vergleichHtml(h) : ''}
       ${(h.typ === 'produkt' || h.typ === 'produktaenderung') && !h.fremd ? `<div class="acts"><button class="btn ghost sm" data-hb="${D.hinweise.indexOf(h)}">${I.edit}<span>Bearbeiten</span></button></div>` : ''}</div>`;
@@ -1053,6 +1059,8 @@ function awSummen(x, tag) {
       st[sid] = (st[sid] || 0) + v.umsatz + v.pfand;
     });
     Object.entries(w.produkte).forEach(([k, v]) => {
+      // Spenden in einer Zeile, auch wenn ältere unter einer anderen Kennung stehen
+      if (istSpende(v)) k = SPENDE;
       const a = (pr[k] = pr[k] || { name: v.name, menge: 0, summe: 0 });
       a.menge += v.menge;
       a.summe += v.summe;
@@ -1561,7 +1569,7 @@ P.abgleich = {
         ? `<div class="errlist"><b>Nicht übernommen</b><br>${S.fehlerlog
             .slice(-6)
             .reverse()
-            .map(f => `${fmtTime(f.zeit)} · ${esc(f.fehler)}`)
+            .map(f => `${fmtTime(f.zeit)} · ${f.was ? esc(f.was) + ': ' : ''}${esc(f.fehler)}`)
             .join('<br>')}<br><button class="mini-btn" style="margin:6px 0 0" data-flweg>Liste leeren</button></div>`
         : ''
     }

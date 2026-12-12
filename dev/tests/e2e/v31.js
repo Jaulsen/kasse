@@ -51,7 +51,7 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   const mk = await pg.locator('.lzobj').evaluateAll(l => l.map(x => x.dataset.lzk)); ok(['plan', 'staendeedit', 'auswertung'].every(k => mk.includes(k)), 'Markt: Gegenstände ' + mk.join(', '));
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('05_verein');
   ok(await pg.locator('.lzort[data-lzmk]').count() >= 1, 'Märkte als Leuchtpunkte im Verein-Bild');
-  const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte bearbeiten') && ve.includes('Märkte verwalten'), 'Verein: ' + ve.join(', '));
+  const ve = await pg.locator('.lzkachel .t').allTextContents(); ok(ve.includes('Einstellungen') && ve.includes('Personen & Rechte') && ve.includes('Produkte bearbeiten') && ve.includes('Archiv'), 'Übersicht: ' + ve.join(', '));
   await wisch('[data-lzkopf]', -160); await W(900); await shot('06_ich');
   ok(await pg.evaluate(() => ui.page === 'lz_ich'), 'Mein Bereich ganz oben');
   ok(await pg.locator('.lzsch.ich').count() === 1 && await pg.locator('.lzsch:not(.ich)').count() >= 1 && await pg.locator('.lzhud .lzzier').count() >= 3, 'HUD mit Schildern, Rahmen und Werten');
@@ -217,14 +217,23 @@ const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) pro
   if (await pg.locator('[data-stand]').count()) { await pg.locator('[data-stand]').first().click(); await W(); }
   ok(await pg.evaluate(() => lzEbenen().join() === (lzStaende(lzMarkt()).length > 1 ? '0,1,2' : '0,1') + (lzMaerkte().length > 1 ? ',3' : '') + ',4'), 'Helfer: Markt/Verein nur zur Auswahl');
   await wisch('[data-lzkopf]', -160); await W(1200); await shot('12_helfer_stand');
-  ok(await pg.locator('[data-lzk="schichten"]').count() === 1 && await pg.locator('.lzobj').count() === 1, 'Helfer: nur Schichten (Kalender) auf der Ebene Stand');
+  ok(await pg.locator('[data-lzk="schichten"]').count() === 1 && await pg.locator('[data-lzk="~kassieren"]').count() === 1 && await pg.locator('.lzobj').count() === 2, 'Helfer: Kasse und Schichten auf der Ebene Stand');
   if (await pg.evaluate(() => lzEbenen().includes(2))) {
     await wisch('[data-lzkopf]', -160); await W(1200); await shot('12b_helfer_markt');
     ok(await pg.locator('.lzort[data-lzst]').count() > 1 && await pg.locator('[data-lzk="plan"]').count() === 0, 'Helfer: Markt zeigt nur die Stände zur Wahl');
     ok(await pg.locator('.lzhud').count() === 0, 'Helfer: Markt ohne HUD');
   }
-  await pg.evaluate(() => go('lz_ich')); await W(900);
-  ok(!/€/.test(await pg.locator('.lzhud:not(.lzhudfix)').textContent()), 'HUD: kein Umsatz ohne Recht');
+  await pg.evaluate(() => lzZu(4)); await W(150);
+  ok(await pg.locator('.lzkopf.ws.wsfahrt').count() === 1, 'Werkstatt: Hinfahrt läuft');
+  await W(1500); await shot('12c_werkstatt');
+  ok(await pg.locator('[data-ws]').count() >= 4 && await pg.locator('[data-ws="produkte"]').count() === 0 && await pg.locator('.wsschild').textContent() === 'Version 3.1 Vorschau', 'Werkstatt: Gegenstände ohne Regal, Versionsschild');
+  await pg.click('[data-wsfig]', { force: true }); await W(500);
+  ok(await pg.locator('.wsblase:not(.weg)').count() === 1, 'Werkstatt: Sprechblase');
+  await pg.click('[data-ws="schichten"]', { force: true }); await W(600);
+  ok(await pg.evaluate(() => ui.page === 'schichten'), 'Werkstatt: Kalender öffnet Schichten');
+  await pg.click('.pback'); await W(1500);
+  await pg.click('[data-ws="zurueck"]', { force: true }); await W(2400);
+  ok(await pg.evaluate(() => lzEbene() !== 4 && !document.querySelector('.wswolke.ab')), 'Werkstatt: Rückfahrt durchs Fenster');
   // Effekte einzeln abschalten
   await pg.evaluate(() => go('anzeige')); await W();
   ok(await pg.locator('[data-lzfx]').count() === 4, 'Effekte einzeln schaltbar');

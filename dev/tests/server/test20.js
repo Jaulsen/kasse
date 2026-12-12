@@ -13,7 +13,7 @@ const jetzt = Date.now();
 // migration on first request
 let r = call({ aktion: 'ping' });
 ok(
-  r.version === '3.0' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
+  r.version === '3.1' && store['Stände'] && store['Märkte'] && H('Stände')[0] === 'stand_id' && col('Verkäufe', 'stand_id') === 2,
   'Migration: Märkte→Stände, neue Märkte, Spalten umbenannt'
 );
 ok(
@@ -139,11 +139,14 @@ ok(
   'Preise in Stammdaten'
 );
 // product proposal by Standleitung
-ok(
-  !call(Object.assign({ aktion: 'produkt_speichern', produkt: { name: 'Nutella-Waffel', kategorie: 'Gebäck', preis: 350 } }, SV), true).ok,
-  'Standleitung legt keine Produkte an'
-);
-call(Object.assign({ aktion: 'produkt_speichern', produkt: { name: 'Nutella-Waffel', kategorie: 'Gebäck', preis: 350 } }, M), true);
+r = call(Object.assign({ aktion: 'produkt_speichern', produkt: { name: 'Nutella-Waffel', kategorie: 'Gebäck', preis: 350 } }, SV), true);
+ok(r.ok && r.vorschlag, 'Standleitung schlägt neues Produkt vor');
+ok(!call(Object.assign({ aktion: 'stammdaten' }, HA)).produkte.some(p => p.name === 'Nutella-Waffel'), 'Vorschlag noch nicht in der Kasse');
+let hw = call(Object.assign({ aktion: 'hinweise' }, M)).hinweise || [];
+ok(!hw.some(h => h.typ === 'produkt'), 'Marktleitung (nur vorschlagen) gibt nicht frei');
+hw = call(Object.assign({ aktion: 'hinweise' }, F)).hinweise.filter(h => h.typ === 'produkt');
+ok(hw.length === 1 && hw[0].von && hw[0].an === 'Produkte verwalten', 'Admin sieht Vorschlag mit Absender');
+call(Object.assign({ aktion: 'hinweis_aktion', typ: 'produkt', id: hw[0].id, aktion2: 'ja' }, F), true);
 ok(
   call(Object.assign({ aktion: 'stammdaten' }, HA)).produkte.some(p => p.name === 'Nutella-Waffel'),
   'nach Freigabe sichtbar'

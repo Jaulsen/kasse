@@ -12,7 +12,7 @@ const A = (who, p, post = true) => call(Object.assign({}, p, who), post);
 const col = (t, c) => store[t][0].indexOf(c);
 let r = call({ aktion: 'anmelden', name: 'Fritz', pin: '1234', geraet_id: 'gF' }, true);
 const F = { benutzer_id: r.benutzer.benutzer_id, geraet_id: 'gF' };
-ok(call({ aktion: 'ping' }).version === '3.0', 'Version 3.0');
+ok(call({ aktion: 'ping' }).version === '3.1', 'Version 3.0');
 
 // Gruppen anlegen
 const G1 = A(F, { aktion: 'gruppe_speichern', name: 'Stamm Adler' }).gruppe_id,
@@ -30,6 +30,9 @@ const neu = (name, rolle, gruppe, von = F) => {
 };
 const MA = neu('Mara', 'Marktleitung', G1),
   MB = neu('Mike', 'Marktleitung', G2);
+// Marktleitung mit angepassten Rechten: Produkte verwalten (ab 3.1 nicht mehr in der Vorlage)
+A(F, { aktion: 'benutzer_aendern', ziel_id: MA.benutzer_id, rolle: 'Marktleitung', rechte: { kassieren: true, plan: true, bons: true, nachrichten: true, einladen: true, vergeben: true, auswertung: true, produkte: 'verwalten', stand: 'alle', markt: 'neu' } });
+
 ok(A(MB, { aktion: 'stammdaten' }, false).benutzer.gruppe_id === G2, 'Einladung legt Gruppe fest (Admin wählt)');
 const SA = neu('Sina', 'Standleitung', G1, MA);
 ok(A(SA, { aktion: 'stammdaten' }, false).benutzer.gruppe_id === G1, 'Marktleitung lädt in eigene Gruppe ein');
