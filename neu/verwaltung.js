@@ -80,7 +80,7 @@ function seErfassen(root) {
 }
 /* Produkte im Sortiment ein- und ausblenden: wirkt sofort, ausgeblendete fehlen in der Kasse */
 function sortimentSchalter(se) {
-  const l = PRODS().filter(p => se.kategorien === 'ALLE' || se.kategorien.includes(p.kategorie));
+  const l = PRODS().filter(p => !istSpende(p) && (se.kategorien === 'ALLE' || se.kategorien.includes(p.kategorie)));
   if (!l.length) return '';
   let letzte = null;
   return `<div data-sofort class="sortiment">${l
@@ -287,16 +287,70 @@ function bindArchiv(root) {
     });
 }
 const darfMaerkte = () => !!(R().markt || ((D && D.rechte && D.rechte.markt_aendern) || []).length);
+/* Markt anlegen, kopieren, bearbeiten: von „Märkte verwalten“ oder (modern) direkt von der Übersicht */
+const marktEltern = () => ui.meEltern || 'maerkte';
+function marktBearbeiten(m, eltern) {
+  ui.meEltern = eltern || null;
+  ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)) });
+  go('marktedit');
+}
+function marktNeu(vorlage, eltern) {
+  ui.meEltern = eltern || null;
+  if (vorlage) {
+    ui.kp = { markt_id: vorlage.markt_id, alt: vorlage.name, name: vorlage.name.replace(/\d{4}/, y => String(+y + 1)), datum_von: '' };
+    return go('kopieren');
+  }
+  ui.me = { markt_id: '', name: '', datum_von: today(), datum_bis: plusTag(today(), 1), zeiten: [], archiviert: false };
+  go('marktedit');
+}
+const plusKnopf = (attr, label) => `<button class="iconbtn plusknopf" ${attr} aria-label="${label}">${I.plus}</button>`;
+/* Plus: leerer Markt oder Kopie (auch archivierter Märkte, der vom Vorjahr ist meist die beste Vorlage) */
+OV.marktneu = {
+  open: e => {
+    ui.mnEltern = e || null;
+    strukturLaden().then(() => ui.overlay === 'marktneu' && render());
+  },
+  titel: () => 'Neuer Markt',
+  body: () =>
+    geladen(
+      'struktur',
+      x => `<button class="prow" data-mn=""><span class="pn"><b>Leerer Markt</b></span></button>
+      <h3 class="sub">Kopie von</h3>
+      ${
+        x.maerkte
+          .slice()
+          .sort((a, b) => String(b.datum_von).localeCompare(String(a.datum_von)))
+          .map(
+            m =>
+              `<button class="prow" data-mn="${esc(m.markt_id)}"><span class="pn"><b>${esc(m.name)}</b><small>${esc(
+                [zeitraum(m), m.archiviert && 'archiviert'].filter(Boolean).join(' · ')
+              )}</small></span></button>`
+          )
+          .join('') || listeLeer('Kein Markt')
+      }`
+    ),
+  bind: root =>
+    root.querySelectorAll('[data-mn]').forEach(b =>
+      b.addEventListener('click', () => {
+        ui.overlay = null;
+        marktNeu(b.dataset.mn ? (L.struktur.maerkte || []).find(m => m.markt_id === b.dataset.mn) : null, ui.mnEltern);
+      })
+    )
+};
 P.maerkte = {
   key: 'struktur',
-  titel: 'Märkte verwalten',
-  open: strukturLaden,
+  titel: () => (ui.nurArchiv ? 'Archiv' : 'Märkte verwalten'),
+  open: d => {
+    if (!(d && d.zurueck)) ui.nurArchiv = d === 'archiv';
+    strukturLaden();
+  },
+  kopf: () => (R().markt && !ui.nurArchiv ? plusKnopf('data-mplus', 'Neuer Markt') : ''),
   body: () =>
     geladen('struktur', x => {
       const plan = new Set(planMaerkte().map(({ m }) => m.markt_id));
       return `${
         x.maerkte
-          .filter(m => m.aendern && (!m.archiviert || ui.zeigeArchiv))
+          .filter(m => m.aendern && (ui.nurArchiv ? m.archiviert : !m.archiviert || ui.zeigeArchiv))
           .map(
             m => `<div class="card">
       <div class="hd"><b>${kann('admin') && GRUPPEN_L().length ? `<span class="gtag${m.gruppe_id ? '' : ' ohne'}">${esc(m.gruppe_id ? gruppeName(m.gruppe_id) : 'ohne ' + GRUPPE)}</span> ` : ''}${esc(m.name)}</b></div>
@@ -306,43 +360,21 @@ P.maerkte = {
           .join(' · ')
       )}</span>
       ${m.check && m.check[1] ? `<div class="ampel">${ampelPill(m.check[0] === m.check[1] ? 'gr' : 'ge', '✓ ' + m.check[0] + '/' + m.check[1])}</div>` : ''}
-      <div class="acts">${plan.has(m.markt_id) ? `<button class="mini-btn" data-mpl="${esc(m.markt_id)}">${I.cal} Personalplanung</button>` : ''}<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button><button class="mini-btn" data-med="${esc(m.markt_id)}">${I.edit} Bearbeiten</button></div></div>`
+      <div class="acts">${plan.has(m.markt_id) && !m.archiviert ? `<button class="mini-btn" data-mpl="${esc(m.markt_id)}">${I.cal} Personalplanung</button>` : ''}${ui.nurArchiv && R().markt ? `<button class="mini-btn" data-mcp="${esc(m.markt_id)}">Kopieren</button>` : ''}<button class="iconbtn stiftknopf" data-med="${esc(m.markt_id)}" aria-label="${esc(m.name)} bearbeiten">${I.edit}</button></div></div>`
           )
-          .join('') || listeLeer('Kein Markt')
-      }${archivKnopf()}`;
+          .join('') || listeLeer(ui.nurArchiv ? 'Kein archivierter Markt' : 'Kein Markt')
+      }${ui.nurArchiv ? '' : archivKnopf()}`;
     }),
-  leiste: () => (R().markt ? '<button class="btn wide" data-neu>Neuer Markt</button>' : ''),
   bind: root => {
     const x = L.struktur || {};
-    const n = root.querySelector('[data-neu]');
-    if (n)
-      n.addEventListener('click', () => {
-        ui.me = {
-          markt_id: '',
-          name: '',
-          datum_von: today(),
-          datum_bis: plusTag(today(), 1),
-          zeiten: [],
-          archiviert: false
-        };
-        go('marktedit');
-      });
+    const n = root.querySelector('[data-mplus]');
+    if (n) n.addEventListener('click', () => go('marktneu'));
     bindArchiv(root);
     root.querySelectorAll('[data-mpl]').forEach(b => b.addEventListener('click', () => go('plan', { markt_id: b.dataset.mpl })));
-    root.querySelectorAll('[data-mcp]').forEach(b =>
-      b.addEventListener('click', () => {
-        const m = x.maerkte.find(y => y.markt_id === b.dataset.mcp);
-        ui.kp = { markt_id: m.markt_id, alt: m.name, name: m.name.replace(/\d{4}/, y => String(+y + 1)), datum_von: '' };
-        go('kopieren');
-      })
-    );
-    root.querySelectorAll('[data-med]').forEach(b =>
-      b.addEventListener('click', () => {
-        const m = x.maerkte.find(y => y.markt_id === b.dataset.med);
-        ui.me = Object.assign({}, m, { zeiten: (m.zeiten || []).map(z => Object.assign({}, z)) });
-        go('marktedit');
-      })
-    );
+    root.querySelectorAll('[data-mcp]').forEach(b => b.addEventListener('click', () => marktNeu(x.maerkte.find(y => y.markt_id === b.dataset.mcp))));
+    root
+      .querySelectorAll('[data-med]')
+      .forEach(b => b.addEventListener('click', () => marktBearbeiten(x.maerkte.find(y => y.markt_id === b.dataset.med))));
   }
 };
 /* Märkte, in denen man Stände sieht oder anlegen darf; gewählt bleibt ui.mz */
@@ -446,7 +478,7 @@ function meTage(m) {
 }
 P.marktedit = {
   form: true,
-  eltern: 'maerkte',
+  eltern: () => marktEltern(),
   titel: () => (ui.me.markt_id ? ui.me.name || 'Markt' : 'Neuer Markt'),
   body: () => {
     const m = ui.me;
@@ -507,12 +539,12 @@ P.marktedit = {
         if (!r.ok) return;
         if (r.vorschlag) {
           toast('Vorschlag an die Verantwortlichen gesendet');
-          go('maerkte');
+          go(marktEltern());
           return;
         }
         toast('Gespeichert');
         strukturLaden();
-        go('maerkte');
+        go(marktEltern());
         sync();
       })
     );
@@ -522,7 +554,7 @@ P.marktedit = {
 /* ---------- Markt kopieren ---------- */
 P.kopieren = {
   form: true,
-  eltern: 'maerkte',
+  eltern: () => marktEltern(),
   titel: 'Markt kopieren',
   body: () => `<p class="muted" style="margin:0">Von „${esc(ui.kp.alt)}“: Zeiten (auf die neuen Tage verschoben), Stände, Sortiment, Preise, Aufgabenlisten und Verantwortliche. Der Personalplan wird nicht kopiert.</p>
     <div class="field"><label for="kp-n">Name</label><input id="kp-n" value="${esc(ui.kp.name)}"></div>
@@ -539,7 +571,7 @@ P.kopieren = {
         if (r.ok) {
           toast('Kopiert · ' + r.staende + ' Stände');
           strukturLaden();
-          go('maerkte', { zurueck: true });
+          go(marktEltern(), { zurueck: true });
           sync();
         }
       })
@@ -668,16 +700,21 @@ P.produkt = {
       src = p.neuBild || p._bildUrl || (b ? imgUrl('bilder', b) : '');
     const ml = R().produkte === 'verwalten';
     const pv = !ml && (prod(p.produkt_id) || {}).verantwortlich_id === S.user.benutzer_id;
+    // neues Produkt ohne „verwalten“: Name, Kategorie und Preis als Vorschlag
+    const nv = !ml && !p.produkt_id;
     const vm = p.vmodus || (p.verantwortlich_platzhalter && !p.verantwortlich_id ? 'p' : 'b');
     return `${
-      ml
+      ml || nv
         ? `<div class="field"><label for="pe-n">Name</label><input id="pe-n" value="${esc(p.name)}"></div>
       <div class="formrow"><div class="field"><label for="pe-k">Kategorie</label><select id="pe-k">${optionen(
         KATS().map(k => k.kategorie),
         p.kategorie
       )}</select></div>
         <div class="field"><label for="pe-p">Preis €</label><input id="pe-p" inputmode="decimal" value="${(p.preis / 100).toFixed(2).replace('.', ',')}"></div></div>
-      <div class="field"><label>Produktverantwortlich</label><div class="seg" id="pe-vm"><button data-vm="b" aria-pressed="${vm === 'b'}">Person</button><button data-vm="p" aria-pressed="${vm === 'p'}">Platzhalter</button></div>
+      ${
+        nv
+          ? ''
+          : `<div class="field"><label>Produktverantwortlich</label><div class="seg" id="pe-vm"><button data-vm="b" aria-pressed="${vm === 'b'}">Person</button><button data-vm="p" aria-pressed="${vm === 'p'}">Platzhalter</button></div>
         ${
           vm === 'b'
             ? `<select id="pe-v" aria-label="Verantwortlich">${optionen(
@@ -691,6 +728,7 @@ P.produkt = {
               )}</select>`
             : `<input id="pe-vp" value="${esc(p.verantwortlich_platzhalter || '')}" placeholder="Name" aria-label="Platzhalter">`
         }</div>`
+      }`
         : `<div class="card"><b>${esc(p.name)}</b><span class="muted">${esc(p.kategorie)}${pv ? '' : ' · ' + eur(p.preis)}</span></div>
       ${pv ? `<div class="field"><label for="pe-p">Preis €</label><input id="pe-p" inputmode="decimal" value="${(p.preis / 100).toFixed(2).replace('.', ',')}"></div>` : ''}`
     }
@@ -1325,7 +1363,11 @@ P.personenadmin = {
           ${
             offen
               ? `${GRUPPEN_L().length ? `<div class="field"><select data-ug aria-label="${GRUPPE}">${optionen((b.gruppe_id ? [] : [['', 'ohne ' + GRUPPE]]).concat(GRUPPEN_L().map(g => [g.gruppe_id, g.name])), b.gruppe_id || '')}</select></div>` : ''}
-            <div class="acts">${b.status === 'aktiv' ? '<input class="pin-in num" id="np" inputmode="numeric" maxlength="6" placeholder="neue PIN" aria-label="neue PIN"><button class="mini-btn" data-pin>PIN setzen</button>' : ''}<button class="mini-btn" data-umb>Umbenennen</button></div>
+            <div class="acts">${b.status === 'aktiv' ? '<input class="pin-in num" id="np" inputmode="numeric" maxlength="6" placeholder="neue PIN" aria-label="neue PIN"><button class="mini-btn" data-pin>PIN setzen</button>' : ''}<button class="mini-btn" data-umb>Umbenennen</button>${
+              b.status === 'aktiv' && !(b.rechte && b.rechte.admin)
+                ? `<button class="mini-btn" data-wsp>Werkstatt${b.figur && b.figur.an ? ' · an' : ''}</button>`
+                : ''
+            }</div>
             ${b.produkte.length ? `<span class="muted">Produkte: ${esc(b.produkte.join(', '))}</span>` : ''}
             ${
               ich
@@ -1363,6 +1405,8 @@ P.personenadmin = {
         if (!/^\d{4,6}$/.test(v)) return toast('PIN: 4–6 Ziffern');
         aendern({ neue_pin: v });
       });
+    const wsp = root.querySelector('[data-wsp]');
+    if (wsp) wsp.addEventListener('click', () => go('werkstatt', ui.offen));
     const umb = root.querySelector('[data-umb]');
     if (umb)
       umb.addEventListener('click', () => {

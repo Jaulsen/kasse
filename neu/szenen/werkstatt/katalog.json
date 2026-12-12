@@ -1,0 +1,301 @@
+{
+ "version": 1,
+ "hinweis": "Positionen in Prozent des Szenenbilds [links, oben, breite, hoehe]. Neue Teile: Bild hier ablegen und Eintrag ergaenzen, ohne Programmaenderung.",
+ "szene": {
+  "innen": "werkstatt.webp",
+  "aussen": "aussen.webp",
+  "wolken": "wolken.webp",
+  "wolkenVorn": "wolken_vorn.webp",
+  "breite": 1170,
+  "hoehe": 2532,
+  "fensterAussen": [
+   50,
+   39
+  ]
+ },
+ "effekte": {
+  "feuer": {
+   "bild": "feuer.webp",
+   "pos": [
+    8.632,
+    57.306,
+    15.726,
+    15.245
+   ]
+  },
+  "rauch": {
+   "bild": "rauch.webp",
+   "szene": "aussen",
+   "pos": [
+    65.5,
+    -3,
+    22,
+    23
+   ]
+  }
+ },
+ "gegenstaende": [
+  {
+   "id": "fenster",
+   "name": "Fenster",
+   "funktion": "zurueck",
+   "tipp": [
+    30,
+    11,
+    40,
+    19
+   ],
+   "kontur": {
+    "bild": "kontur_fenster.webp",
+    "pos": [
+     25.983,
+     11.532,
+     45.47,
+     20.458
+    ]
+   }
+  },
+  {
+   "id": "regal",
+   "name": "Regal",
+   "funktion": "produkte",
+   "tipp": [
+    72,
+    13,
+    26,
+    18
+   ],
+   "kontur": {
+    "bild": "kontur_regal.webp",
+    "pos": [
+     71.453,
+     12.954,
+     28.547,
+     19.352
+    ]
+   },
+   "beschriftung": "Meine Produkte"
+  },
+  {
+   "id": "anzeige",
+   "name": "Schaltkasten",
+   "funktion": "anzeige",
+   "tipp": [
+    3.3,
+    16.9,
+    24.1,
+    11.4
+   ],
+   "kontur": {
+    "bild": "kontur_anzeige.webp",
+    "pos": [
+     3.333,
+     16.864,
+     24.103,
+     11.374
+    ]
+   },
+   "beschriftung": "Anzeige",
+   "beschriftungPos": [
+    50,
+    84
+   ]
+  },
+  {
+   "id": "tuer",
+   "name": "Tür",
+   "funktion": "abmelden",
+   "tipp": [
+    5.2,
+    33.5,
+    20.6,
+    19.9
+   ],
+   "kontur": {
+    "bild": "kontur_tuer.webp",
+    "pos": [
+     5.214,
+     33.531,
+     20.598,
+     19.866
+    ]
+   },
+   "beschriftung": "Abmelden",
+   "beschriftungPos": [
+    50.5,
+    35
+   ],
+   "beschriftungStil": "tuerschild"
+  },
+  {
+   "id": "kalender",
+   "name": "Kalender",
+   "funktion": "schichten",
+   "tipp": [
+    71.1,
+    37,
+    27.4,
+    14.3
+   ],
+   "kontur": {
+    "bild": "kontur_kalender.webp",
+    "pos": [
+     71.111,
+     36.967,
+     27.35,
+     14.336
+    ]
+   },
+   "beschriftung": "Meine Schichten"
+  }
+ ],
+ "versionsschild": {
+  "pos": [
+   36,
+   79.4,
+   28,
+   4.1
+  ]
+ },
+ "figuren": {
+  "helfer": {
+   "name": "Helfer",
+   "blase": {
+    "anker": [
+     27,
+     53
+    ],
+    "richtung": "unten"
+   },
+   "maennlich": {
+    "bild": "figur_helfer_maennlich.webp",
+    "pos": [
+     13.932,
+     54.463,
+     26.41,
+     21.169
+    ],
+    "augenZu": {
+     "bild": "figur_helfer_maennlich_zu.webp",
+     "pos": [
+      26.923,
+      58.017,
+      6.154,
+      1.659
+     ]
+    }
+   },
+   "weiblich": {
+    "bild": "figur_helfer_weiblich.webp",
+    "pos": [
+     15.641,
+     53.397,
+     27.265,
+     22.314
+    ],
+    "augenZu": {
+     "bild": "figur_helfer_weiblich_zu.webp",
+     "pos": [
+      28.034,
+      57.662,
+      6.752,
+      1.659
+     ]
+    }
+   }
+  },
+  "standleitung": {
+   "name": "Standleitung",
+   "blase": {
+    "anker": [
+     69,
+     53.5
+    ],
+    "richtung": "unten"
+   },
+   "maennlich": {
+    "bild": "figur_standleitung_maennlich.webp",
+    "pos": [
+     57.436,
+     54.937,
+     27.692,
+     19.313
+    ],
+    "augenZu": {
+     "bild": "figur_standleitung_maennlich_zu.webp",
+     "pos": [
+      70.0,
+      59.163,
+      5.385,
+      1.382
+     ]
+    }
+   },
+   "weiblich": {
+    "bild": "figur_standleitung_weiblich.webp",
+    "pos": [
+     55.128,
+     55.134,
+     24.615,
+     19.036
+    ],
+    "augenZu": {
+     "bild": "figur_standleitung_weiblich_zu.webp",
+     "pos": [
+      66.239,
+      59.202,
+      5.214,
+      1.58
+     ]
+    }
+   }
+  },
+  "marktleitung": {
+   "name": "Marktleitung",
+   "blase": {
+    "anker": [
+     44,
+     36
+    ],
+    "richtung": "links"
+   },
+   "maennlich": {
+    "bild": "figur_marktleitung_maennlich.webp",
+    "pos": [
+     40.171,
+     32.109,
+     30.256,
+     24.724
+    ],
+    "augenZu": {
+     "bild": "figur_marktleitung_maennlich_zu.webp",
+     "pos": [
+      46.838,
+      35.19,
+      4.444,
+      1.264
+     ]
+    }
+   },
+   "weiblich": {
+    "bild": "figur_marktleitung_weiblich.webp",
+    "pos": [
+     39.915,
+     31.991,
+     31.026,
+     25.079
+    ],
+    "augenZu": {
+     "bild": "figur_marktleitung_weiblich_zu.webp",
+     "pos": [
+      46.154,
+      35.348,
+      4.444,
+      1.303
+     ]
+    }
+   }
+  }
+ },
+ "teile": []
+}
