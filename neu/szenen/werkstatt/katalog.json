@@ -14,15 +14,6 @@
   ]
  },
  "effekte": {
-  "feuer": {
-   "bild": "feuer.webp",
-   "pos": [
-    8.632,
-    57.306,
-    15.726,
-    15.245
-   ]
-  },
   "rauch": {
    "bild": "rauch.webp",
    "szene": "aussen",
