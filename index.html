@@ -162,6 +162,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; text
 .card .hd { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .card .hd b { font-size: 16px; }
 .muted { color: var(--muted); font-size: 14px; }
+.muted.klein { font-size: 12.5px; }
 .pill { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
 .pill.ok { background: var(--green-soft); color: var(--green-dark); }
 .pill.st { background: var(--danger-soft); color: var(--danger); }
@@ -276,6 +277,28 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
 .center { text-align: center; }
 .spin { display: inline-block; width: 18px; height: 18px; border: 3px solid var(--line); border-top-color: var(--green); border-radius: 50%; vertical-align: -3px; }
 @media (prefers-reduced-motion: no-preference) { .spin { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } } }
+/* 3.1: Spende */
+.bar .herzbtn { flex: none; width: 52px; padding: 0; display: grid; place-items: center; color: #C8463D; }
+.bar .herzbtn svg { width: 24px; height: 24px; }
+.bar .herzbtn.an { background: #FCE8E6; border-color: #C8463D; }
+.line.spende .n b { display: flex; align-items: center; gap: 6px; }
+.line.spende svg, .rz.mitherz small svg, .spwahl svg { width: 15px; height: 15px; color: #C8463D; vertical-align: -2px; }
+button.rz.mitherz { border: 0; background: none; font: inherit; cursor: pointer; padding: 2px 4px; border-radius: 10px; }
+button.rz.mitherz.an { background: #FCE8E6; }
+.spwahl { display: flex; gap: 8px; justify-content: flex-end; }
+.spwahl .btn { display: inline-flex; align-items: center; gap: 6px; }
+/* 3.1: Plus im Seitenkopf, Stift je Markt */
+.phead .plusknopf, .acts .stiftknopf { flex: none; width: 38px; height: 38px; border-radius: 12px; background: var(--green-soft); color: var(--green-dark); }
+.acts .stiftknopf { margin-left: auto; background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.phead .plusknopf svg, .acts .stiftknopf svg { width: 20px; height: 20px; }
+/* 3.1: klassisches Menü – Bereiche als getönte Kästen */
+.dbox { border-radius: 14px; padding: 4px 4px 2px; margin: 0 2px 8px; }
+.dbox .dsub { margin: 6px 8px 2px; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 700; }
+.dbox .dsub b { text-transform: uppercase; letter-spacing: .04em; font-size: 12px; font-weight: 800; }
+.dbox.gr { background: #E8F2E6; } .dbox.gr .dsub { color: #1F6E24; }
+.dbox.bl { background: #E6EEF8; } .dbox.bl .dsub { color: #2158A1; }
+.dbox.ge { background: #FBF1DC; } .dbox.ge .dsub { color: #8A5A0B; }
+.dsec.strich { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 4px; }
 
   /* 2.0 */
   .top .bellbtn { position: relative; }
@@ -495,7 +518,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   /* Kasse: Suche, Service */
   .suchzeile { display: flex; gap: 8px; align-items: center; }
   .suchzeile .search { flex: 1; min-width: 0; }
-  .gridwrap.service { background: repeating-linear-gradient(45deg, #FBE9E7 0 14px, #F6D5D1 14px 28px); }
   .gridwrap.service .tile.out { opacity: .55; filter: grayscale(.7); }
   .gridwrap.service .tile .tag { background: #C8463D; }
   .neuprod { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 0 0 10px; border: 2px dashed #C8463D; background: rgba(255,255,255,.85); color: #A0342C; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; }
@@ -618,9 +640,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .top .profbtn.auf { background: #fff; color: var(--green); }
   button.dhead { width: 100%; border: 0; background: none; text-align: left; color: inherit; cursor: pointer; }
   .dsub { margin: 8px 8px 2px; font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .banner.svc { background: #C8463D; color: #fff; }
-  .banner.svc span { flex: 1; }
-  .banner.svc button { color: #fff; border-color: rgba(255,255,255,.7); }
   .rechteed { display: flex; flex-direction: column; gap: 10px; }
   .rliste { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--bg); }
   .rliste .check.aus { color: var(--muted); }
@@ -787,7 +806,8 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .lzhud { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
   .lzsch { position: absolute; box-sizing: border-box; border: 9px solid transparent; border-image: url(szenen/hud_markt_1_9.webp) 28 fill / 9px stretch; padding: 0 2px; color: #9FE8F5; font-size: 11.5px; line-height: 1.32; font-weight: 700; letter-spacing: .02em; }
   .lzsch.ich { border-image-source: url(szenen/hud_info_ich_9.webp); }
-  .lzhudfix .lzsch.ich { top: 58px; right: 4%; width: max(44%, 190px); }
+  .lzhudfix .lzsch.ich { top: 46px; right: 4%; width: max(44%, 190px); }
+  .lzsch .lzbereich { display: block; font: 700 10px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: #9FE8F5; opacity: .8; margin-bottom: 1px; }
   .lzsch b { display: block; color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lzsch > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lzsch .lzich { font-family: var(--font-display); font-weight: 600; font-size: 16px; margin-bottom: 2px; }
@@ -895,7 +915,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .ui-modern .phead { background: transparent; }
   .ui-modern .pbar { background: rgba(9,17,32,.94); }
   .ui-modern .sheet { background: #101C33; }
-  .ui-modern .gridwrap.service { background: repeating-linear-gradient(45deg, #2A1420 0 14px, #331824 14px 28px); }
   .ui-modern .neuprod { background: rgba(12,22,40,.8); color: #FFB4AC; border-color: #FF8A80; }
   .ui-modern .banner.warn { background: rgba(255,196,107,.2); color: #FFD27A; }
   .ui-modern .pz.teil { color: #BFD8F7; }
@@ -903,6 +922,55 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
   .ui-modern img { -webkit-user-drag: none; user-select: none; }
 .ui-modern .lzfuss { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
 .ui-modern .lzfuss .hint { text-align: center; }
+  /* 3.1: Spende */
+  .ui-modern .bar .herzbtn { box-shadow: none; color: #FF8A7A; }
+  .ui-modern .bar .herzbtn.an, .ui-modern button.rz.mitherz.an { background: rgba(255,138,122,.18); }
+  /* 3.1: Übersicht – Stift je Markt, Plus oben rechts */
+  .lzortpaar { position: absolute; z-index: 2; display: flex; align-items: flex-end; gap: 6px; transform: translate(calc(-50% + 18px), calc(-100% + 8px)); pointer-events: none; }
+  .lzortpaar.u { align-items: flex-start; transform: translate(calc(-50% + 18px), -8px); }
+  .lzortpaar .lzort { position: relative; transform: none; }
+  .lzstift { flex: none; width: 30px; height: 30px; margin-bottom: 4px; border-radius: 50%; border: 1px solid rgba(255,196,107,.75); background: rgba(8,18,40,.74); color: #FFE3A8; display: grid; place-items: center; pointer-events: auto; box-shadow: 0 0 12px rgba(255,196,107,.3); }
+  .lzortpaar.u .lzstift { margin: 4px 0 0; }
+  .lzstift svg { width: 15px; height: 15px; }
+  .lzwreihe { display: flex; align-items: center; gap: 6px; }
+  .lzwreihe .lzwzeile { flex: 1; min-width: 0; }
+  .lzwreihe .lzstift { width: 40px; height: 40px; margin: 0; }
+  .lzplus { position: absolute; right: 14px; top: 66px; z-index: 3; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.35); background: rgba(8,18,40,.72); color: #fff; display: grid; place-items: center; transition: opacity .2s; }
+  .lzplus.unter { top: 118px; }
+  .lzplus svg { width: 22px; height: 22px; }
+  #app.lzklein .lzkopf .lzplus { opacity: 0 !important; pointer-events: none; }
+  #app.lzklein .lzkopf .lzortpaar, .lzfahrt .lzortpaar { opacity: 0 !important; visibility: hidden; pointer-events: none; }
+  /* 3.1: Stand – Bons verwalten als Glaskachel unten, rechts neben der Laterne */
+  .lzbons { position: absolute; left: 19%; bottom: 2.5%; width: min(32%, 150px); z-index: 3; transition: opacity .3s; }
+  .lzfahrt .lzbons, .lzbons.warten, #app.lzklein .lzbons { opacity: 0; pointer-events: none; }
+  .lzbons .lzkachel { width: 100%; min-height: 64px; padding: 8px 9px; gap: 5px; border-radius: 14px; background: rgba(6,14,30,.5); border-color: rgba(255,255,255,.22); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); position: relative; }
+  .lzbons .lzkachel .ic { width: 28px; height: 28px; border-radius: 9px; }
+  .lzbons .lzkachel .ic svg { width: 16px; height: 16px; }
+  .lzbons .lzkachel .t { font-size: 12px; }
+  /* 3.1: Mein Bereich als Weihnachtswerkstatt */
+  .lzkopf.ws .wsszene[data-ws-ebene="aussen"], .lzkopf.ws .wsszene[data-ws-ebene="vorher"], .lzkopf.ws .wswolke { opacity: 0; }
+  .lzkopf.ws .wsszene, .lzkopf.ws .wswolke, .wsszene .lzbuehne { will-change: transform, opacity; backface-visibility: hidden; transform: translateZ(0); }
+  .wswolke { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: 1; }
+  .wswolke.ab { z-index: 4; }
+  .lzkopf.ws .lzoben { z-index: 5; }
+  .wsfahrt :is(.wsziel, .wsfig, .lzkontur, .wsblase) { visibility: hidden; pointer-events: none; }
+  .wsteil, .wszu, .wsrauch { position: absolute; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+  .wszu { opacity: 0; }
+  .wsrauch { opacity: 0; transform-origin: 50% 100%; }
+  .wsbew .wszu { animation: wsblink 4.7s infinite; }
+  .wsbew .wsrauch { animation: wsrauch 6s linear infinite; }
+  .wsbew .wsrauch.b { animation-delay: -3s; }
+  @keyframes wsblink { 0%, 95.5% { opacity: 0; } 96%, 98.5% { opacity: 1; } 99%, 100% { opacity: 0; } }
+  @keyframes wsrauch { 0% { opacity: 0; transform: translateY(8%) scale(.9, .8); } 25% { opacity: .75; } 75% { opacity: .45; } 100% { opacity: 0; transform: translateY(-14%) scale(1.15, 1.1) translateX(4%); } }
+  .lzobjt.wstuer { transform: translate(-50%, 0); padding: 1px 4px; border-radius: 3px; background: linear-gradient(#f3d58a, #c9973f 55%, #a87a2c); border: 1px solid #6b4a17; color: #3b2508; font: 700 9px/1.2 Georgia, 'Times New Roman', serif; letter-spacing: .02em; text-shadow: 0 1px 0 #f8e2a8; box-shadow: 0 1px 2px #0009, inset 0 1px 0 #fff6; }
+  .lzobj:active .lzobjt.wstuer { background: linear-gradient(#fff0b8, #e8b75a); color: #3b2508; }
+  .wsschild { position: absolute; display: grid; place-items: center; font: 600 1.7cqh/1 var(--font-display); white-space: nowrap; color: #5a3a12; text-shadow: 0 1px 0 #f8d98c; opacity: .85; pointer-events: none; }
+  .wsblase { position: absolute; z-index: 3; max-width: 44%; transform: translate(-50%, calc(-100% - 10px)); background: #fbf3e2; color: #3a2a18; border-radius: 16px; padding: .7em .9em; font: 700 1.55cqh/1.3 var(--font-body); box-shadow: 0 6px 24px #0008; transition: opacity .4s; pointer-events: auto; width: max-content; }
+  .wsblase::after { content: ''; position: absolute; width: 14px; height: 14px; background: #fbf3e2; transform: rotate(45deg); left: calc(50% - 7px); bottom: -6px; }
+  .wsblase.links { transform: translate(-12px, -50%); }
+  .wsblase.links::after { left: auto; bottom: auto; right: -6px; top: calc(50% - 7px); }
+  .wsblase.weg { opacity: 0; pointer-events: none; }
+  .wsdemo { max-height: 30%; }
 </style>
 </head>
 <body>
@@ -914,5 +982,6 @@ pre.rows { background: var(--ink); color: #E8F0E6; border-radius: 12px; padding:
 <script src="verwaltung.js"></script>
 <script src="fritteuse.js"></script>
 <script src="modern.js"></script>
+<script src="werkstatt.js"></script>
 </body>
 </html>
