@@ -77,20 +77,6 @@ function wsInnenHtml(k) {
         return t.bild && t.pos ? wsImg(t.bild, t.pos) : '';
       })
       .join('');
-  const fx = k.effekte || {},
-    fe = fx.feuer;
-  const funken = fe
-    ? [
-        [0.35, 0.42, -3, 0],
-        [0.5, 0.38, 4, -0.9],
-        [0.25, 0.46, 2, -1.7]
-      ]
-        .map(
-          ([x, y, dx, d]) =>
-            `<i class="wsfunke" style="left:${fe.pos[0] + fe.pos[2] * x}%;top:${fe.pos[1] + fe.pos[3] * y}%;--dx:${dx}px;animation-delay:${d}s"></i>`
-        )
-        .join('')
-    : '';
   const ziele = k.gegenstaende
     .filter(o => o.funktion !== 'produkte' || meineProdukte().length)
     .map(o => {
@@ -105,7 +91,7 @@ function wsInnenHtml(k) {
     .join('');
   const b = (k.versionsschild || {}).pos,
     bl = fd.blase || { anker: [50, 50], richtung: 'unten' };
-  return `${fe ? wsImg(fe.bild, fe.pos, 'wsfeuer') + funken : ''}${teil('hinter')}
+  return `${teil('hinter')}
     <img class="wsteil" src="${wsBild(f.bild)}" alt="" draggable="false" style="${wsBox(f.pos)}">${f.augenZu ? wsImg(f.augenZu.bild, f.augenZu.pos, 'wszu') : ''}
     ${teil('vor')}${ziele}
     ${b ? `<div class="wsschild" style="${wsBox(b)}">Version ${esc(APP_VERSION)}</div>` : ''}
@@ -344,7 +330,7 @@ function wsVorladen() {
   if (!k || WS.vorgeladen) return;
   const { rolle, g } = wsFigur(),
     f = (k.figuren[rolle] || k.figuren.helfer)[g];
-  WS.vorgeladen = [k.szene.innen, k.szene.aussen, k.szene.wolken, k.szene.wolkenVorn, f && f.bild, (k.effekte.feuer || {}).bild]
+  WS.vorgeladen = [k.szene.innen, k.szene.aussen, k.szene.wolken, k.szene.wolkenVorn, f && f.bild]
     .concat(k.gegenstaende.map(o => o.kontur && o.kontur.bild))
     .filter(Boolean)
     .map(n => {

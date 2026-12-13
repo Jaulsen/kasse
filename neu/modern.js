@@ -344,7 +344,6 @@ function lzOben(i) {
     <span class="lzpunkte">${lzEbenen()
       .map(k => `<button data-lze="${k}" aria-label="${LZ_NAME[k]}"${k === i ? ' aria-current="true"' : ''}><span></span></button>`)
       .join('')}</span>
-    ${i === 3 && R().markt && !lzUnterseite() ? `<button class="lzplus" data-lzplus aria-label="Neuer Markt">${I.plus}</button>` : ''}
   </div>`;
 }
 
@@ -802,6 +801,7 @@ function lzKopf() {
     ${lzOben(i)}
     ${titel}
     ${n > 0 ? `<button class="lzmehr" data-lzmehr><i></i>+${n}</button>` : ''}
+    ${i === 3 && R().markt ? `<button class="lzplus${n > 0 ? ' unter' : ''}" data-lzplus aria-label="Neuer Markt">${I.plus}</button>` : ''}
     ${unten}
     ${n > 0 && ui.lzWahl ? lzWahlHtml(Object.assign({}, a, { l: rest })) : ''}
   </header>`;
